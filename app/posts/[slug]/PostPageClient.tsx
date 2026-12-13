@@ -38,7 +38,7 @@ export function PostPageClient({
               style={{
                 fontFamily: "'IBM Plex Mono', monospace",
                 fontSize: 11,
-                color: t.mgsDate,
+                color: t.mgsText,
                 letterSpacing: 1,
                 marginBottom: 12,
               }}
