@@ -1,0 +1,151 @@
+.magazine { --lav: var(--lavender); --lime: var(--graffiti); --red: var(--dev); --clay: #a13d25; --pad: clamp(20px,6vw,98px); color: var(--ink); background: var(--paper); font: 500 18px/1.45 "Bricolage Grotesque",Arial,sans-serif; }
+.magazine a, .cat { color: inherit; text-underline-offset: .19em; text-decoration-thickness: 2px; }
+.cat { font: inherit; background: none; padding: 0; border: 0; cursor: pointer; }
+.magazine ::selection { background: var(--lime); color: var(--ink); }
+.wrap { width: min(calc(100% - 2 * var(--pad)),1280px); margin: auto; }
+.plate { font: italic 700 17px/1.1 "Goldman",Arial,sans-serif; text-transform: uppercase; letter-spacing: -.02em; }
+.magazine header, .imprint, .magazine nav, .magazine footer .wrap, .cat, .catCopy { display: flex; align-items: center; }
+.magazine header, .magazine footer .wrap { justify-content: space-between; gap: 14px; }
+.magazine header.wrap { padding: 16px 0 13px; border-bottom: 6px solid; flex-wrap: wrap; }
+.imprint { font: italic 400 clamp(22px,2.6vw,38px)/1.15 "Redaction 20",Georgia,serif; gap: 18px; }
+.imprint small { padding: 5px 11px; color: var(--paper); background: var(--ink); font-size: 14px; transform: rotate(-2deg); }
+.magazine nav { gap: clamp(18px,3vw,46px); }
+.magazine nav a, .magazine footer a, .linkedin, .history { display: inline-flex; min-height: 44px; align-items: center; font-weight: 800; }
+.magazine nav a { text-decoration: none; white-space: nowrap; }
+.magazine nav .back, .magazine footer a, .linkedin, .history { text-decoration-line: underline; }
+.magazine nav { flex-wrap: wrap; }
+.posts, .projects, .catCopy { min-width: 0; overflow-wrap: anywhere; }
+.role { display: grid; grid-template-columns: 30% 1fr; gap: 1rem; }
+.role>span { font: 400 16px/1.4 var(--font-system); }
+@media(max-width:780px) {
+  .role { grid-template-columns: 1fr; }
+}
+.cat strong { font-weight: 800; }
+.date { padding-right: 1.5em; }
+.magazine nav a:is(:hover,:focus-visible), .post:is(:hover,:focus-visible) h3, .cat:is(:hover,:focus-visible) strong { text-decoration: underline; text-underline-offset: .12em; }
+.magazine nav .back { color: var(--plum); text-decoration: underline; }
+.cover { overflow: clip; }
+.lead { display: grid; grid-template-columns: 57% 43%; grid-template-areas: 'title art' 'posts art'; padding-block: clamp(32px,4.2vw,68px) clamp(48px,5vw,82px); }
+.mast h2, .intro h2, .games h2 { font: italic 400 clamp(100px,11vw,166px)/.99 "Redaction 20",Georgia,serif; letter-spacing: -.035em; }
+.mast { display: flex; align-items: center; grid-area: title; gap: clamp(24px,3vw,49px); padding-bottom: 32px; }
+.mast h2 span { color: var(--red); }
+.tag { isolation: isolate; position: relative; align-self: flex-start; margin-top: .08em; font: 400 clamp(62px,6.4vw,96px)/.85 "Graffiti Xenoa",Impact,sans-serif; letter-spacing: .12em; color: var(--lime); paint-order: stroke fill; -webkit-text-stroke: .073em var(--ink); transform: rotate(-8deg); }
+.tag:before { position: absolute; z-index: -1; color: var(--ink); content: '03'; transform: translate(.12em,.13em); }
+.posts { grid-area: posts; position: relative; border-bottom: 2px solid var(--plum); }
+.post { display: block; position: relative; text-decoration: none; padding: 22px 50px 25px 0; border-top: 2px solid var(--plum); }
+.post:first-child { border-top: 5px solid var(--ink); }
+.date { color: var(--clay); font: 400 16px/1.4 "DotGothic16",monospace; letter-spacing: .045em; text-transform: uppercase; }
+.post h3, .projects h3 { font: 800 clamp(26px,2.55vw,39px)/1.03 "Bricolage Grotesque",Arial,sans-serif; letter-spacing: -.035em; text-wrap: balance; }
+.post h3 { margin: 9px 0 10px; }
+.post:first-child h3 { font-size: clamp(36px,4.2vw,64px); }
+.post p { max-width: 55ch; text-wrap: pretty; }
+.arrow { position: absolute; top: 50px; right: 2px; font: 500 38px/1 "Bricolage Grotesque",Arial,sans-serif; }
+.post:first-child .arrow { top: 61px; }
+.art { grid-area: art; position: relative; isolation: isolate; align-self: center; aspect-ratio: 1/1.08; }
+.art:before, .art:after, .games:before { content: ''; position: absolute; z-index: -1; pointer-events: none; }
+.art:before, .art:after { inset: 8% -55vw 8% 19%; clip-path: polygon(4% 6%,100% 0,100% 100%,0 94%); background: var(--plum); }
+.art:after, .games:before { background: radial-gradient(var(--ink) 1.6px,transparent 1.9px) 0 0/11px 11px; opacity: .6; }
+.art img, .disc, .star { position: absolute; display: block; height: auto; filter: saturate(1.35) url(#cut); pointer-events: none; }
+.art .film { width: 31%; right: -5%; top: -1%; transform: rotate(9deg); }
+.art .scooter { width: 91%; bottom: 2%; left: 4%; transform: rotate(-8deg); }
+.work, .games, .magazine footer { border-top: 10px solid var(--ink); }
+.work { background: var(--lav); }
+.spread { padding-block: clamp(42px,5vw,78px); display: grid; grid-template-columns: 41% 1fr; align-items: start; gap: 6%; grid-template-areas: 'head projects' 'link projects'; grid-template-rows: auto 1fr; }
+.intro { grid-area: head; position: relative; }
+.intro h2, .games h2 { font-size: clamp(84px,9.1vw,138px); }
+.intro p { margin: 23px 0 0; max-width: 24ch; font: 800 clamp(21px,2vw,30px)/1.12 "Bricolage Grotesque",Arial,sans-serif; letter-spacing: -.025em; text-wrap: balance; }
+.star { width: 22%; right: 1%; top: -4%; transform: rotate(11deg); }
+.linkedin { grid-area: link; justify-self: start; align-self: start; margin-top: 20px; }
+.projects { grid-area: projects; border-top: 5px solid var(--ink); }
+.projects article { padding: 24px 0; border-bottom: 2px solid var(--plum); }
+.projects p { margin-top: 12px; max-width: 56ch; text-wrap: pretty; }
+.games { position: relative; isolation: isolate; background: var(--apricot); overflow: clip; }
+.games:before { inset: 0 65% 0 0; mask-image: linear-gradient(45deg,black,transparent 62%); opacity: .35; }
+.play { display: grid; grid-template-columns: minmax(280px,1fr) 320px minmax(270px,.9fr); align-items: center; gap: clamp(20px,4vw,72px); padding-block: 60px; }
+.games h2 { position: relative; align-self: stretch; display: flex; align-items: center; padding-bottom: 64px; }
+.disc { width: 26%; max-width: 100px; bottom: -10%; right: 1%; transform: rotate(-15deg); }
+.ticket { background: var(--plum); color: var(--paper); width: min(320px,100%); position: relative; box-shadow: 6px 7px var(--ink); overflow-wrap: anywhere; }
+.ticket h3 { font-size: 22px; letter-spacing: -.025em; color: var(--gold); padding: 22px 22px 0; }
+.ticket p { padding: 12px 22px 19px; font: 500 18px/1.36 "Bricolage Grotesque",Arial,sans-serif; }
+.stub { border-top: 2px dashed var(--lav); padding: 5px 22px 7px; position: relative; }
+.stub:before, .stub:after { content: ''; position: absolute; width: 18px; height: 18px; border-radius: 50%; background: var(--apricot); top: -10px; left: -9px; }
+.stub:after { left: auto; right: -9px; box-shadow: 5px 0 var(--apricot); }
+.cat { gap: clamp(12px,1.8vw,28px); text-align: left; justify-self: center; min-width: 0; }
+.cat img { width: 88px; height: 108px; image-rendering: pixelated; object-fit: contain; object-position: center bottom; flex: none; }
+.catCopy { align-items: flex-start; flex-direction: column; gap: 12px; }
+.cat strong { font-size: clamp(22px,2vw,31px); line-height: 1.02; letter-spacing: -.035em; text-wrap: balance; text-decoration: underline; text-underline-offset: .14em; }
+.taps { color: var(--gold); background: var(--ink); padding: 4px 10px 6px; font: 400 16px/1.25 "DotGothic16",monospace; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.magazine footer { color: var(--paper); background: var(--ink); }
+.magazine footer .wrap { padding: 8px 0 16px; }
+.magazine footer .imprint { font-size: 26px; }
+@media(max-width:1120px) {
+  .play { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 32px; }
+  .games h2 { grid-column: 1/-1; padding: 0; }
+  .disc { left: 320px; bottom: 0; width: 92px; }
+  .intro h2 { font-size: 9vw; }
+  .star { right: -1%; }
+  .lead { grid-template-columns: 62% 38%; }
+  .art { align-self: start; margin-top: 56px; }
+  .post { padding-right: 34px; }
+  .arrow { font-size: 29px; }
+  .post:first-child .arrow { top: 55px; }
+  .imprint { gap: 12px; }
+  .magazine nav.plate { font-size: 15px; }
+}
+@media(max-width:780px) {
+  .magazine { font-size: 16px; }
+  .wrap { width: calc(100% - 40px); }
+  .magazine header.wrap { gap: 5px; padding: 12px 0 0; border-bottom-width: 4px; }
+  .imprint { font-size: clamp(21px,6.1vw,30px); }
+  .imprint small { font-size: 12px; padding: 4px 7px; }
+  .magazine nav { justify-content: space-between; width: 100%; gap: 5px; }
+  .magazine nav.plate { font-size: clamp(12px,3.45vw,17px); }
+  .lead { display: block; position: relative; padding-block: 0 34px; }
+  .mast { height: clamp(130px,38vw,252px); gap: 0; padding-bottom: 0; }
+  .mast h2 { font-size: clamp(63px,17vw,130px); margin: clamp(32px,8vw,58px) 0 0 2px; }
+  .tag { font-size: clamp(35px,9.5vw,64px); position: absolute; top: 11px; left: -7px; }
+  .art { position: absolute; right: -4px; margin: 0; top: clamp(22px,5.5vw,32px); width: min(35%,211px); aspect-ratio: 1.2; }
+  .art:before, .art:after { inset: 8% -20vw 6% 22%; }
+  .art:after { background-size: 7px 7px; }
+  .art .film { top: -8%; right: -4%; width: 29%; }
+  .art .scooter { bottom: -4%; left: 1%; }
+  .post:first-child .arrow { top: 16px; }
+  .post, .projects article { padding: 18px 0 21px; }
+  .post:first-child { border-top-width: 4px; }
+  .post h3 { margin: 8px 0 9px; padding-right: 20px; }
+  .post:first-child h3 { font-size: clamp(33px,8.8vw,46px); }
+  .arrow { right: 0; top: 16px; font-size: 23px; }
+  .date { font-size: 14px; }
+  .work, .games, .magazine footer { border-top-width: 7px; }
+  .spread, .play { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding: 28px 0; }
+  .intro h2, .games h2 { font-size: clamp(68px,17.5vw,95px); }
+  .intro p { margin: 16px 0 21px; max-width: 26ch; }
+  .star { width: 22%; max-width: 99px; top: 1%; right: 4%; }
+  .projects { border-top-width: 4px; }
+  .projects p { margin-top: 10px; }
+  .linkedin { margin-top: 10px; }
+  .games h2 { margin-bottom: 24px; }
+  .disc { width: 23%; max-width: 89px; left: auto; right: 6%; bottom: 0; }
+  .ticket { align-self: center; }
+  .ticket p { font-size: 17px; }
+  .cat { width: min(320px,100%); align-self: center; justify-content: center; gap: 24px; margin: 32px 0 5px; }
+  .cat img { width: 64px; height: 80px; }
+  .catCopy { gap: 9px; }
+  .cat strong { font-size: 24px; }
+  .taps { font-size: 15px; }
+  .magazine footer .imprint { font-size: 20px; }
+  .magazine footer a { font-size: 15px; }
+}
+@media(max-width:780px) {
+  .intro .star { width: 18%; top: -2%; }
+}
+@media(max-width:360px) {
+  .mast h2 { font-size: 16.4vw; }
+  .imprint { gap: 8px; }
+  .tag { top: 10px; }
+  .art { top: 22px; }
+  .ticket h3 { font-size: 20px; }
+  .cat { gap: 16px; }
+  .disc { width: 21%; right: 4%; }
+  .magazine footer .imprint { font-size: 17px; }
+}
