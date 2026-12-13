@@ -2,33 +2,64 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useReducer, useRef, type MouseEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useReducer, useRef, useState, type MouseEvent } from "react";
 
 import type { CurrentlyPlayingContent as CurrentlyPlayingContentType } from "@/lib/currently-playing";
 
 import { initialMallExperienceState, mallExperienceReducer } from "../_lib/experience-state";
-import type { SceneCommandPort, SceneEvent } from "../_lib/scene-contract";
+import type { MagazineSection, RoadStop, SceneCommandPort, SceneEvent } from "../_lib/scene-contract";
+import type { RideAudioState } from "../_runtime/rideAudio";
 import styles from "../mall.module.css";
 import { CurrentlyPlayingContent } from "./CurrentlyPlayingContent";
 import { CurrentlyPlayingDialog } from "./CurrentlyPlayingDialog";
 import { MallSceneSlot } from "./MallSceneSlot";
+import { useRideDoorway } from "./useRideDoorway";
+import { Invitation, PixelSurface, TeachingOverlay, Ticket } from "./RidePixels";
+import { StopReader, type StopPost } from "./StopReader";
+import readerStyles from "./reader.module.css";
 
 const CURRENTLY_PLAYING_HASH = "#currently-playing";
+const sections = ["devlog", "work", "games"] as const;
+const sectionNames = { devlog: "Devlog", work: "Work", games: "Games" };
+const stopHint = "Slow down on the right to open a stop.";
 
-const CABINET_TEXTURES = {
-  marquee: true,
-  controlPanel: true,
-  screenGlass: true,
-  body: true,
-} as const;
-
-export function MallExperience({ content }: { content: CurrentlyPlayingContentType }) {
+export function MallExperience({ content, posts }: { content: CurrentlyPlayingContentType; posts: StopPost[] }) {
   const [state, dispatch] = useReducer(mallExperienceReducer, initialMallExperienceState);
   const scenePort = useRef<SceneCommandPort | null>(null);
+  const [stop, setStop] = useState<RoadStop | null>(null);
+  const [approach, setApproach] = useState<Extract<SceneEvent, { type: "kiosk-approach" }> | null>(null);
+  const [sound, setSound] = useState<{ state: RideAudioState; muted: boolean }>({ state: "off", muted: false });
+  const [hint, setHint] = useState(false);
+  const [detail, setDetail] = useState<string | null>(null);
+  const section = state.selectedPoi === "currently-playing" ? null : state.selectedPoi;
   const controlModeRef = useRef(state.controlMode);
   const focusOrigin = useRef<HTMLElement | null>(null);
   const tokenControl = useRef<HTMLButtonElement | null>(null);
   const pushedPanelHash = useRef(false);
+  const exitRide = useCallback(() => dispatch({ type: "exit-ride" }), []);
+  const { phase, bezel, aperture, requestFullscreen, leave } = useRideDoorway(
+    state.resumeMode === "driving" && state.runtimeStatus !== "unavailable",
+    tokenControl,
+    exitRide,
+  );
+  const insertCoin = () => {
+    scenePort.current?.dispatch({ type: "coin-audio" });
+    requestFullscreen();
+    dispatch({ type: "insert-token" });
+  };
+
+  function openSection(id: MagazineSection, origin?: HTMLAnchorElement) {
+    window.history.pushState({ stopReader: id }, "", `#${id}`);
+    focusOrigin.current = origin ?? null;
+    if (!origin) scenePort.current?.dispatch({ type: "park-at-kiosk" });
+    setDetail(null);
+    dispatch({ type: "open-poi", id, restoreMode: origin ? undefined : "driving" });
+  }
+
+  function readDetail(slug: string) {
+    window.history.pushState({ stopReader: section, detail: slug }, "", window.location.href);
+    setDetail(slug);
+  }
 
   const openArcade = useCallback(
     (origin?: HTMLElement | null, restoreMode?: "attract" | "driving") => {
@@ -65,16 +96,21 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
     [openArcade],
   );
 
-  const skipRide = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    const contentRegion = document.getElementById("currently-playing");
-    contentRegion?.focus({ preventScroll: true });
-    contentRegion?.scrollIntoView({ block: "start" });
-  }, []);
-
   const handleSceneEvent = useCallback(
     (event: SceneEvent) => {
       switch (event.type) {
+        case "sound-state":
+          setSound(event);
+          return;
+        case "nearby-section":
+          setStop(event.id);
+          return;
+        case "stop-hint":
+          setHint(event.visible);
+          return;
+        case "kiosk-approach":
+          setApproach(event);
+          return;
         case "runtime-ready":
           dispatch({ type: "runtime-ready" });
           return;
@@ -93,31 +129,42 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
           return;
         case "control-mode-changed":
           dispatch({ type: "runtime-control-mode", mode: event.mode });
-          if (event.mode === "attract") {
-            window.requestAnimationFrame(() => {
-              const activeElement = document.activeElement;
-              if (
-                activeElement === document.body ||
-                activeElement?.classList.contains("mall-ride-surface")
-              ) {
-                tokenControl.current?.focus();
-              }
-            });
-          }
       }
     },
     [openArcade],
   );
 
-  useEffect(() => {
-    const syncPanelToHash = () => {
-      if (window.location.hash === CURRENTLY_PLAYING_HASH) {
-        openArcade(focusOrigin.current);
-      } else if (state.selectedPoi === "currently-playing") {
-        dispatch({ type: "close-poi" });
-        window.requestAnimationFrame(() => focusOrigin.current?.focus());
+  const syncPanelToHash = useEffectEvent(() => {
+    const id = sections.find(name => window.location.hash === `#${name}`);
+    if (id) {
+      if (window.history.state?.stopReader !== id) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        window.history.pushState({ stopReader: id }, "", `#${id}`);
       }
-    };
+      const slug = window.history.state?.detail;
+      setDetail((id === "games" && slug === "history") || (id === "devlog" && posts.some(post => post.slug === slug)) ? slug : null);
+      if (section === id) return;
+      if (state.controlMode === "driving") {
+        scenePort.current?.dispatch({ type: "park-at-kiosk" });
+      } else {
+        focusOrigin.current = document.querySelector(`[data-stop-link="${id}"]`);
+        bezel.current?.scrollIntoView({ block: "center", behavior: "instant" });
+      }
+      dispatch({ type: "open-poi", id, restoreMode: state.controlMode === "driving" ? "driving" : undefined });
+    } else if (window.location.hash === CURRENTLY_PLAYING_HASH) {
+      openArcade(focusOrigin.current);
+    } else if (section) {
+      dispatch({ type: "close-poi" });
+      if (state.resumeMode !== "driving") {
+        window.requestAnimationFrame(() => focusOrigin.current?.focus({ preventScroll: true }));
+      }
+    } else if (state.selectedPoi === "currently-playing") {
+      dispatch({ type: "close-poi" });
+      window.requestAnimationFrame(() => focusOrigin.current?.focus());
+    }
+  });
+
+  useEffect(() => {
     syncPanelToHash();
     window.addEventListener("hashchange", syncPanelToHash);
     window.addEventListener("popstate", syncPanelToHash);
@@ -125,9 +172,9 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
       window.removeEventListener("hashchange", syncPanelToHash);
       window.removeEventListener("popstate", syncPanelToHash);
     };
-  }, [openArcade, state.selectedPoi]);
+  }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     controlModeRef.current = state.controlMode;
     scenePort.current?.dispatch({ type: "set-control-mode", mode: state.controlMode });
   }, [state.controlMode]);
@@ -148,21 +195,37 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
     port?.dispatch({ type: "set-control-mode", mode: controlModeRef.current });
   }, []);
 
+  const displayLink = <a href={CURRENTLY_PLAYING_HASH} onClick={openFromLink}>Open display →</a>;
+  const soundEnabled = !sound.muted && sound.state !== "blocked";
+  const soundButton = state.runtimeStatus === "ready" && (
+    <button
+      type="button"
+      className={styles.soundButton}
+      data-ride-utility="sound"
+      aria-label="Sound"
+      aria-pressed={soundEnabled}
+      aria-description={sound.state === "blocked" ? "Audio blocked. Activate to retry." : undefined}
+      onClick={() => scenePort.current?.dispatch({ type: "set-muted", muted: soundEnabled })}
+    >
+      Sound {sound.muted ? "Off" : sound.state === "blocked" ? "Retry" : sound.state === "starting" ? "…" : "On"}
+    </button>
+  );
+  const activeStop = phase === "playing" && state.controlMode === "driving" ? stop : null;
+  const kioskOpen = activeStop !== null && activeStop !== "lookout";
   const attractPaused = state.controlMode === "paused" && state.resumeMode === "attract";
-  const showAttractControls = state.controlMode === "attract" || attractPaused;
+  const showAttractControls = state.runtimeStatus !== "unavailable" && (state.controlMode === "attract" || attractPaused);
   const status = state.runtimeStatus === "ready"
     ? state.controlMode === "driving"
       ? "RIDE ACTIVE"
-      : attractPaused ? "ATTRACT PAUSED" : "ATTRACT MODE"
+      : attractPaused ? "Preview paused" : "Ride ready"
     : state.runtimeStatus === "unavailable"
-      ? (state.runtimeMessage ?? "RIDE UNAVAILABLE")
+      ? "RIDE UNAVAILABLE"
       : state.runtimeStatus === "recovering"
         ? (state.runtimeMessage ?? "RESTORING RIDE")
         : "LOADING RIDE";
 
   return (
     <main className={styles.page}>
-      <a className={styles.skipLink} href="#currently-playing" onClick={skipRide}>Skip the ride</a>
       <svg className={styles.stickerFilterDefs} aria-hidden="true" focusable="false">
         <filter id="mall-sticker-cutout" x="-25%" y="-25%" width="170%" height="180%" colorInterpolationFilters="sRGB">
           <feMorphology in="SourceAlpha" operator="dilate" radius="2.5" result="outlineMask" />
@@ -228,34 +291,30 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
           <span>It&apos;s Meio.</span>
           <span>(The)<b>Dev</b></span>
         </h1>
-        <div className={styles.welcomeStage}>
-          <span className={styles.welcomeUnderplate} aria-hidden="true" />
-          <div className={styles.welcome}>
-            <span className={styles.welcomeTone} aria-hidden="true" />
-            <p>
-              Hey! How are you? I hope you&apos;re having a great day. Welcome to my website.
-              It has things I like—mostly games, tech, passing hobbies, and personal stuff.
-              If you like those things, I recommend looking around.
-            </p>
+        <div className={styles.greeting}>
+          <div className={styles.speaker}>
+            <Image
+              className={`${styles.pageSticker} ${styles.meioSticker}`}
+              src="/mall/stickers/hero-red-c.png"
+              alt=""
+              width={1254}
+              height={1254}
+              sizes="(max-width: 760px) 46vw, 320px"
+              draggable={false}
+            />
+          </div>
+          <div className={styles.welcomeStage}>
+            <span className={styles.welcomeUnderplate} aria-hidden="true" />
+            <div className={styles.welcome}>
+              <span className={styles.welcomeTone} aria-hidden="true" />
+              <p>
+                Hey! How are you? I hope you&apos;re having a great day. Welcome to my website.
+                It has things I like—mostly games, tech, passing hobbies, and personal stuff.
+                If you like those things, I recommend looking around.
+              </p>
+            </div>
           </div>
         </div>
-        <div className={styles.entryPaths}>
-          <p className={styles.routeCue}><span aria-hidden="true" />Take the long way in</p>
-          <a href={CURRENTLY_PLAYING_HASH} onClick={openFromLink}>or go straight to the arcade →</a>
-        </div>
-        <Image
-          className={`${styles.pageSticker} ${styles.heroMascotSticker}`}
-          src="/mall/stickers/mascot-janitor.png"
-          alt=""
-          width={1344}
-          height={1344}
-          aria-hidden="true"
-          draggable={false}
-        />
-        <p className={styles.routeMeta} aria-hidden="true">
-          <span className={styles.routeJapanese}>深夜営業中</span>
-          <span className={styles.routeRomaji}> / MALL WING 01 — AFTER HOURS / NO COIN NEEDED</span>
-        </p>
       </section>
 
       <div className={styles.ticker} aria-hidden="true">
@@ -267,6 +326,15 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
 
       <section className={styles.rideSection} aria-label="Playable mall wing">
         <span className={`${styles.sectionNumber} ${styles.rideNumber}`} data-number="02" aria-hidden="true">02</span>
+        <Image
+          className={`${styles.rideSticker} ${styles.janitorSticker}`}
+          src="/mall/stickers/mascot-janitor.png"
+          alt=""
+          width={1344}
+          height={1344}
+          sizes="(max-width: 760px) 96px, 224px"
+          draggable={false}
+        />
         <Image
           className={`${styles.rideSticker} ${styles.mopedSticker}`}
           src="/mall/stickers/moped.png"
@@ -286,140 +354,98 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
           draggable={false}
         />
         <div className={styles.rideSectionInner}>
-          <h2>Come explore with me<span>.</span></h2>
           <div className={styles.cabinetStage}>
-            <Image
-              className={`${styles.pageSticker} ${styles.tokenSticker}`}
-              src="/mall/stickers/doodles/free-play-token.png"
-              alt=""
-              width={318}
-              height={319}
-              aria-hidden="true"
-              draggable={false}
-            />
-            <span className={styles.cabinetUnderplate} aria-hidden="true" />
-            <div
-              className={styles.rideFrame}
-              data-driving={state.controlMode === "driving"}
-              data-control-mode={state.controlMode}
-              data-texture-marquee={CABINET_TEXTURES.marquee ? "on" : "off"}
-              data-texture-control-panel={CABINET_TEXTURES.controlPanel ? "on" : "off"}
-              data-texture-screen-glass={CABINET_TEXTURES.screenGlass ? "on" : "off"}
-              data-texture-body={CABINET_TEXTURES.body ? "on" : "off"}
-            >
-              <span className={`${styles.cabinetTexture} ${styles.cabinetBodyTexture}`} aria-hidden="true" />
-              <div className={styles.cabinetMarquee}>
-                <span className={`${styles.cabinetTexture} ${styles.marqueeTexture}`} aria-hidden="true" />
-                <strong>After Hours Mall</strong>
-                <small>ゲームコーナー・深夜営業</small>
-              </div>
-
-              <div className={styles.cabinetStatusBar}>
-                <span>MOPED RIDE / CABINET 02 / 原付</span>
-                <div>
-                  <p className={styles.rideStatus} aria-live="polite"><span aria-hidden="true" /> {status}</p>
-                  {showAttractControls && (
-                    <button
-                      type="button"
-                      className={styles.pauseButton}
-                      disabled={state.runtimeStatus !== "ready"}
-                      onClick={() => dispatch({ type: attractPaused ? "resume-attract" : "pause-attract" })}
-                    >
-                      {attractPaused ? "Resume" : "Pause"}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className={styles.cabinetScreenRow}>
-                <div className={`${styles.cabinetSidePanel} ${styles.cabinetSideLeft}`} aria-hidden="true">
-                  <span className={styles.serialPlate}>MDL. MP-01 / 100V 60Hz</span>
-                </div>
-                <div className={styles.screenViewport}>
-                  <span
-                    className={styles.visuallyHidden}
-                    role="img"
-                    aria-label="Third-person moped ride through an after-hours mall"
-                  />
-                  <MallSceneSlot
-                    featuredTitle={content.current?.title ?? null}
-                    onEvent={handleSceneEvent}
-                    onPortReady={setScenePort}
-                  />
-                  <span className={`${styles.cabinetTexture} ${styles.screenGlassTexture}`} aria-hidden="true" />
-                  {state.runtimeStatus === "ready" && showAttractControls && !state.selectedPoi && (
-                    <span className={styles.insertCoin} aria-hidden="true">Insert coin</span>
-                  )}
-                </div>
-                <div className={`${styles.cabinetSidePanel} ${styles.cabinetSideRight}`} aria-hidden="true">
-                  <span className={styles.maintenanceSticker}>INSP. 08/26</span>
-                </div>
-              </div>
-
-              <div className={styles.controlPanel}>
-                <span className={`${styles.cabinetTexture} ${styles.controlPanelTexture}`} aria-hidden="true" />
-                <div className={styles.tokenConsole}>
-                  <div className={styles.controlHardware}>
-                    <div className={styles.coinDoorAssembly}>
-                      <Image
-                        className={styles.coinDoorArt}
-                        src="/mall/textures/coin-door.png"
-                        alt=""
-                        width={800}
-                        height={1000}
-                        aria-hidden="true"
-                        draggable={false}
-                      />
-                      <span className={styles.coinFreePlate} aria-hidden="true">
-                        <b>FREE</b>
-                        <small>1 PLAY</small>
-                      </span>
-                      <span className={styles.coinInsertDisplayShade} aria-hidden="true" />
-                      <button
-                        ref={tokenControl}
-                        type="button"
-                        className={styles.coinUnit}
-                        disabled={!showAttractControls || state.runtimeStatus !== "ready"}
-                        aria-label="Add token"
-                        aria-describedby="ride-controls-help"
-                        onClick={() => dispatch({ type: "insert-token" })}
-                      >
-                        <span className={styles.visuallyHidden}>Add token</span>
-                      </button>
-                    </div>
-                    <div className={styles.controlDeckMount} aria-hidden="true">
-                      <Image
-                        className={styles.controlDeckArt}
-                        src="/mall/textures/control-deck-panel-full.png"
-                        alt=""
-                        width={1563}
-                        height={631}
-                        draggable={false}
-                      />
-                    </div>
-                  </div>
-                  <p id="ride-controls-help" className={styles.visuallyHidden}>
-                    Activate the coin slot to start the ride. Use the arrow keys or WASD to steer,
-                    S or the down arrow to brake, R to reset, and Tab or Escape to exit. On a
-                    touchscreen, ride controls appear over the game screen.
-                  </p>
-                  <div className={styles.serviceRail}>
-                    <p className={styles.controlPlate}>
-                      <span><b>← → / WASD</b> — STEER</span>
-                      <i aria-hidden="true">·</i>
-                      <span><b>S / ↓</b> — BRAKE</span>
-                      <i aria-hidden="true">·</i>
-                      <span><b>R</b> — RESET</span>
-                      <i aria-hidden="true">·</i>
-                      <span><b>TAB / ESC</b> — EXIT</span>
-                    </p>
-                    <span className={styles.hardwareLabels} aria-hidden="true">
-                      DO NOT SIT ON CABINET / 遊技中の飲食はご遠慮ください
-                    </span>
-                  </div>
-                </div>
-              </div>
+            <div className={styles.cabinetStatusBar}>
+              <p className={state.runtimeStatus === "ready" ? styles.visuallyHidden : styles.rideStatus} aria-live="polite">
+                {status}
+              </p>
+              {phase === "idle" && showAttractControls && soundButton}
+              {showAttractControls && (
+                <button
+                  type="button"
+                  className={styles.pauseButton}
+                  disabled={state.runtimeStatus !== "ready"}
+                  onClick={() => dispatch({ type: attractPaused ? "resume-attract" : "pause-attract" })}
+                >
+                  {attractPaused ? "Resume" : "Pause"}
+                </button>
+              )}
             </div>
+            <div className={styles.rideFrame} data-phase={phase}>
+              <div className={styles.bezel} ref={bezel}>
+                <span className={styles.aperture} ref={aperture} aria-hidden="true" />
+                <Image
+                  className={styles.cabinetArt}
+                  src="/mall/cabinet/cabinet-c.png"
+                  alt=""
+                  width={1024}
+                  height={1557}
+                  sizes="(max-width: 864px) 100vw, 864px"
+                  draggable={false}
+                />
+                <h2 className={styles.cabinetMarquee}>RIDE WITH ME</h2>
+              </div>
+              <PixelSurface expanded={phase !== "idle"} driving={phase === "playing" && state.controlMode === "driving"}>
+              <div className={`${styles.aperture} ${styles.screenViewport}`} data-reading={!!section}>
+                <span
+                  className={styles.visuallyHidden}
+                  role="img"
+                  aria-label="Third-person scooter ride along Manila Bay"
+                />
+                <MallSceneSlot
+                  featuredTitle={content.current?.title ?? null}
+                  onEvent={handleSceneEvent}
+                  onPortReady={setScenePort}
+                >
+                  {phase === "playing" && sections.map(id => (
+                    <Image key={id} className={styles.balloon} data-balloon={id}
+                      hidden={approach?.id !== id || kioskOpen} alt="" width={1738} height={834}
+                      src={`/mall/bay/${id}-bubble.png`} loading="eager" unoptimized draggable={false} />
+                  ))}
+                  {activeStop && (
+                    <div className={styles.roadStop} data-road-stop={kioskOpen ? "kiosk" : "lookout"} aria-live="polite">
+                      {activeStop === "lookout" ? (
+                        <>
+                          <button type="button" onClick={() => scenePort.current?.dispatch({ type: "reset-ride" })}>Ride again</button>
+                          <button type="button" onClick={leave}>Exit</button>
+                        </>
+                      ) : (
+                        <button type="button" onClick={() => openSection(activeStop)}>Open {sectionNames[activeStop]}</button>
+                      )}
+                    </div>
+                  )}
+                  {phase === "playing" && !section && <div className={styles.rideDisplay} data-ride-utility="display">{displayLink}</div>}
+                  {phase === "playing" && !section && soundButton}
+                  {hint && !section && <p className={readerStyles.hint} data-stop-hint="">{stopHint}</p>}
+                </MallSceneSlot>
+                {phase === "playing" && <TeachingOverlay hideGuide={kioskOpen || !!approach?.coversGuide} />}
+                {phase === "idle" && state.runtimeStatus === "ready" && showAttractControls && !state.selectedPoi && (
+                  <Invitation control={tokenControl} paused={attractPaused} start={insertCoin} />
+                )}
+              </div>
+              {phase !== "idle" && !section && <Ticket leave={leave} />}
+              </PixelSurface>
+              <button
+                type="button"
+                className={styles.coinUnit}
+                disabled={!showAttractControls || state.runtimeStatus !== "ready" || !!state.selectedPoi}
+                aria-label="Insert coin to start ride. Free play."
+                aria-describedby="ride-controls-help"
+                onClick={insertCoin}
+              />
+            </div>
+            <p id="ride-controls-help" className={styles.visuallyHidden}>
+              Drive with WASD or the arrow keys. Hold S or down to brake. R resets. Escape exits.
+              {stopHint} Tab to its Open button.
+              On touchscreens, hold GO, steer left or right and hold BRAKE to stop.
+            </p>
+            <nav className={readerStyles.links} aria-label="Ride stops">
+              {sections.map(id => <a key={id} data-stop-link={id} href={`#${id}`} onClick={event => {
+                if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                event.preventDefault();
+                openSection(id, event.currentTarget);
+              }}>{sectionNames[id]}</a>)}
+            </nav>
           </div>
         </div>
       </section>
@@ -442,7 +468,7 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
               <span className={styles.kanaRail} aria-hidden="true">現在プレイ中</span>
               <div className={styles.kioskHeading}>
                 <h2 id="currently-playing-title"><span>Currently</span><span>Playing</span></h2>
-                <a href={CURRENTLY_PLAYING_HASH} onClick={openFromLink}>Open display →</a>
+                {phase !== "playing" && displayLink}
               </div>
               <CurrentlyPlayingContent content={content} compact />
             </div>
@@ -475,6 +501,7 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
       <footer className={styles.footer}>
         <span>It&apos;s Meio.(The)Dev</span>
         <nav aria-label="Footer">
+          <Link href="/mall/magazine">Magazine</Link>
           <Link href="/">Work</Link>
           <a href={CURRENTLY_PLAYING_HASH} onClick={openFromLink}>Playing</a>
           <a href="https://www.linkedin.com/in/meio/">Résumé</a>
@@ -483,6 +510,9 @@ export function MallExperience({ content }: { content: CurrentlyPlayingContentTy
       </footer>
 
       <CurrentlyPlayingDialog content={content} open={state.selectedPoi === "currently-playing"} onRequestClose={closeArcade} />
+      {section && <StopReader key={section} section={section} label={sectionNames[section]} posts={posts} content={content}
+        riding={state.resumeMode === "driving" && state.runtimeStatus !== "unavailable"} detail={detail}
+        readDetail={readDetail} close={() => window.history.go(detail ? -2 : -1)} />}
     </main>
   );
 }

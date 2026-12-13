@@ -54,7 +54,7 @@ export function mallExperienceReducer(
         runtimeStatus: "ready",
         runtimeMessage: null,
         controlMode:
-          state.runtimeStatus === "recovering" ? state.resumeMode : state.controlMode,
+          state.runtimeStatus === "recovering" && !state.selectedPoi ? state.resumeMode : state.controlMode,
       };
     case "runtime-interrupted":
       return {
@@ -117,7 +117,7 @@ export function mallExperienceReducer(
         selectedPoi: null,
         poiReturnMode: null,
         controlMode:
-          state.runtimeStatus === "unavailable" ? "paused" : returnMode,
+          state.runtimeStatus === "unavailable" || state.runtimeStatus === "recovering" ? "paused" : returnMode,
         resumeMode: returnMode === "paused" ? state.resumeMode : returnMode,
       };
     }

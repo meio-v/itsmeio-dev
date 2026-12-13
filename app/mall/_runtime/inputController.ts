@@ -17,6 +17,7 @@ export class InputController {
   private virtual: RideInput = { ...EMPTY_RIDE_INPUT };
   private enabled = false;
   private resetQueued = false;
+  private idleTimer?: number;
 
   constructor(private readonly surface: HTMLElement) {
     surface.addEventListener("keydown", this.onKeyDown);
@@ -54,7 +55,9 @@ export class InputController {
   }
 
   setVirtual(input: Partial<RideInput>) {
+    if (!this.enabled) return;
     this.virtual = { ...this.virtual, ...input };
+    this.updateActivity();
   }
 
   dispose() {
@@ -68,20 +71,37 @@ export class InputController {
   private readonly onKeyDown = (event: KeyboardEvent) => {
     if (!this.enabled || !CONTROL_KEYS.has(event.code)) return;
     event.preventDefault();
-    if (event.code === "KeyR" && !event.repeat) this.resetQueued = true;
+    if (event.repeat) return;
+    if (event.code === "KeyR") this.resetQueued = true;
     this.pressed.add(event.code);
+    this.updateActivity();
   };
 
   private readonly onKeyUp = (event: KeyboardEvent) => {
     if (!CONTROL_KEYS.has(event.code)) return;
     this.pressed.delete(event.code);
+    this.updateActivity();
   };
+
+  private updateActivity() {
+    if (!this.enabled) return;
+    window.clearTimeout(this.idleTimer);
+    if (this.pressed.size || this.virtual.throttle || this.virtual.brakeReverse || this.virtual.steer) {
+      this.surface.dataset.activeInput = "true";
+    } else {
+      this.idleTimer = window.setTimeout(() => {
+        delete this.surface.dataset.activeInput;
+      }, 1500);
+    }
+  }
 
   private readonly onVisibilityChange = () => {
     if (document.hidden) this.releaseAll();
   };
 
   private readonly releaseAll = () => {
+    window.clearTimeout(this.idleTimer);
+    delete this.surface.dataset.activeInput;
     this.pressed.clear();
     this.virtual = { ...EMPTY_RIDE_INPUT };
     this.resetQueued = false;

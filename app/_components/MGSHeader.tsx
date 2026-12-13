@@ -14,7 +14,6 @@ export function MGSHeader({
 }) {
   const { t } = useTheme();
   const h = tall ? 225 : "auto";
-  let topOffset = 0;
 
   const childrenStyle: React.CSSProperties = {
     position: "relative",
@@ -51,9 +50,8 @@ export function MGSHeader({
       )}
 
       {BANDS.map((band, i) => {
-        const top = topOffset;
-        topOffset += band.pct;
         if (band.density === 0) return null;
+        const top = BANDS.slice(0, i).reduce((total, previous) => total + previous.pct, 0);
         return (
           <div
             key={i}

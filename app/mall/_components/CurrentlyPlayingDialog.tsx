@@ -31,14 +31,17 @@ export function CurrentlyPlayingDialog({
       ref={dialogRef}
       className={styles.dialog}
       aria-labelledby="currently-playing-dialog-title"
-      onClose={onRequestClose}
+      onCancel={event => {
+        event.preventDefault();
+        onRequestClose();
+      }}
     >
       <div className={styles.dialogHeader}>
         <h2 id="currently-playing-dialog-title"><span>Currently</span><span>Playing</span></h2>
         <button
           type="button"
           className={styles.closeButton}
-          onClick={() => dialogRef.current?.close()}
+          onClick={onRequestClose}
         >
           Close
         </button>

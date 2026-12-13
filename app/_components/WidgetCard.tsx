@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useSyncExternalStore, useRef } from "react";
 import { useTheme } from "./ThemeProvider";
 
 const HEADER_LABEL: React.CSSProperties = {
@@ -11,6 +11,14 @@ const HEADER_LABEL: React.CSSProperties = {
   textTransform: "uppercase",
   textShadow: "0 0 8px rgba(100,200,100,0.3)",
 };
+
+const hoverQuery = "(hover: hover)";
+
+function subscribeToHover(notify: () => void) {
+  const media = window.matchMedia(hoverQuery);
+  media.addEventListener("change", notify);
+  return () => media.removeEventListener("change", notify);
+}
 
 export function WidgetCard({
   title,
@@ -27,17 +35,13 @@ export function WidgetCard({
 }) {
   const { t } = useTheme();
   const [active, setActive] = useState(false);
-  const [canHover, setCanHover] = useState(false);
+  const canHover = useSyncExternalStore(
+    subscribeToHover,
+    () => window.matchMedia(hoverQuery).matches,
+    () => false,
+  );
   const animKey = useRef(0);
   const [key, setKey] = useState(0);
-
-  useEffect(() => {
-    const mq = window.matchMedia("(hover: hover)");
-    setCanHover(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setCanHover(e.matches);
-    mq.addEventListener("change", handler);
-    return () => mq.removeEventListener("change", handler);
-  }, []);
 
   const trigger = () => {
     animKey.current += 1;

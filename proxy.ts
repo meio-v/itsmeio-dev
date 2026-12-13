@@ -17,5 +17,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/mall", "/mall/ride-lab"],
+  matcher: ["/mall", "/mall/magazine", "/mall/ride-lab"],
 };

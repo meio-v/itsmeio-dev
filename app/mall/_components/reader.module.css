@@ -1,0 +1,179 @@
+.links {
+  position: relative;
+  z-index: 7;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 1rem auto 0;
+  width: fit-content;
+  max-width: 100%;
+}
+.links a {
+  padding: 12px clamp(8px, 2vw, 22px);
+  min-height: 44px;
+  color: #fff4d6;
+  background: var(--ink);
+  border-radius: 2rem;
+  text-underline-offset: 3px;
+}
+.links a:is(:hover, :focus-visible) { color: var(--gold); outline: 2px solid currentColor; }
+[data-phase]:not([data-phase="idle"]) ~ .links { visibility: hidden; }
+@media (max-width: 540px) {
+  .links { margin-bottom: 100px; }
+}
+
+.hint {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(env(safe-area-inset-top) + 148px);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  color: #fff4d6;
+  text-shadow: 0 1px 3px #310a20;
+  -webkit-text-stroke: 3px #41122a;
+  paint-order: stroke fill;
+  text-align: center;
+  font: 800 clamp(16px, 1.6vw, 23px)/1.25 "Bricolage Grotesque", sans-serif;
+  pointer-events: none;
+}
+@media (min-width: 1024px) and (min-height: 720px) {
+  .hint { left: 74%; top: 22%; max-width: 36%; }
+}
+:global(.mall-ride-surface):has(:global(.mall-touch-controls)) .hint { top: calc(env(safe-area-inset-top) + 79px); }
+@media (max-width: 381px) and (orientation: portrait) {
+  :global(.mall-ride-surface):has(:global(.mall-touch-controls)) .hint { top: calc(env(safe-area-inset-top) + 123px); }
+}
+
+:global(html):has(.reader[open]), :global(body):has(.reader[open]) { overflow: hidden; }
+.reader {
+  --cream: #fff4d6;
+  --line: #390a20;
+  position: fixed;
+  inset: calc(env(safe-area-inset-top) + 16px) auto calc(env(safe-area-inset-bottom) + 16px) calc(env(safe-area-inset-left) + 5vw);
+  margin: auto 0;
+  border: solid var(--line);
+  border-width: 7px 9px 9px 7px;
+  border-radius: 19% 16% 21% 17% / 15% 18% 15% 19%;
+  width: min(47vw, 43rem);
+  height: min(72dvh, 39rem);
+  max-width: none;
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: clamp(20px, 4vh, 42px) clamp(24px, 4.4vw, 66px);
+  color: var(--line);
+  background: var(--cream);
+  overflow: visible;
+  font: 400 clamp(16px, 1.35vw, 20px)/1.4 "Bricolage Grotesque", sans-serif;
+}
+.reader[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; }
+.reader::backdrop { background: rgb(35 9 29 / 12%); }
+.reader::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  width: 29%;
+  aspect-ratio: 630 / 222;
+  background: url("/mall/bay/reader-tail.png") center / contain no-repeat;
+  left: 94%;
+  top: 37%;
+  transform-origin: 0 0;
+  transform: rotate(-43deg);
+}
+.reader [data-word] {
+  height: clamp(44px, 8vh, 75px);
+  background: center / contain no-repeat;
+  font-size: 0;
+}
+.reader [data-word="devlog"] { background-image: url("/mall/bay/reader-devlog.png"); }
+.reader [data-word="work"] { background-image: url("/mall/bay/reader-work.png"); }
+.reader [data-word="games"] { background-image: url("/mall/bay/reader-games.png"); }
+.reader[open] :focus-visible { outline: 3px solid #a14124; outline-offset: 2px; box-shadow: none; }
+.reader[open] [tabindex="-1"]:focus { outline: none; box-shadow: none; }
+.viewport { min-width: 0; min-height: 0; }
+.body {
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--plum) transparent;
+}
+.body h3, .body h2, .body strong { font-weight: 800; font-size: 1.22em; line-height: 1.1; }
+.body h3, .body h2 { margin-bottom: 0.35em; }
+.body :is(p,ol,ul,pre,blockquote) { margin-block: 0.5em 1em; }
+.body article :is(ol,ul) { padding-left: 1.4em; }
+.body img { max-width: 100%; height: auto; }
+.body pre { white-space: pre-wrap; font-size: 0.85em; }
+.body > ol li { display: flex; justify-content: space-between; gap: 8px; padding: 0.35em 0; }
+.body time { white-space: nowrap; font-size: 0.87em; color: var(--plum); }
+.reader button, .reader a {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  min-height: 44px;
+}
+.body > a { display: inline-flex; align-items: center; }
+.body button { display: grid; align-content: center; gap: 6px; text-align: left; padding-block: 0.55em; }
+.body button + button { margin-top: 0.75em; }
+.reader :is(button, a):hover { color: #a14124; }
+.actions { display: flex; justify-content: center; align-items: center; gap: 12px; }
+.workHint { display: none; }
+.actions:has(.continuation) { position: relative; padding-top: 18px; }
+.continuation, .workHint { height: 16px; color: var(--plum); font: 700 13px/16px "Bricolage Grotesque", sans-serif; }
+.continuation { position: absolute; top: 0; pointer-events: none; }
+@media (max-width: 620px) and (max-height: 630px) and (orientation: portrait) {
+  .body button:has(time) { padding-block: 2px; gap: 4px; }
+  .body > ol li { padding-block: 3px; }
+  .actions:has(.workHint) { flex-direction: column; gap: 2px; }
+  .workHint { display: block; }
+}
+.actions button { line-height: 1.1; }
+.actions button:last-child {
+  padding: 10px 20px;
+  border-radius: 2em;
+  color: var(--cream);
+  background: var(--line);
+  text-decoration: none;
+}
+.actions button:last-child:hover { background: var(--plum); }
+.actions button:active { transform: translateY(2px); }
+@media (orientation: portrait), (max-width: 620px) {
+  .reader {
+    inset: auto calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 16px) calc(env(safe-area-inset-left) + 16px);
+    width: auto;
+    height: calc(56dvh - 16px - env(safe-area-inset-bottom));
+    padding: 18px clamp(16px, 6vw, 40px);
+    border-width: 5px 6px 7px 5px;
+    border-radius: 14% 19% 13% 18% / 12% 10% 14% 11%;
+    font-size: 16px;
+  }
+  .reader[data-origin="cabinet"] { height: min(70dvh, 36rem); }
+  .reader::after { top: 2px; left: 58%; width: 29%; transform: scaleY(-1); }
+  .reader [data-word] { height: 44px; }
+  .reader[open] { gap: 8px; }
+  .actions button:last-child { padding: 6px 12px; }
+}
+@media (max-height: 630px) {
+  .reader { padding-block: 12px; }
+  .reader[open] { gap: 6px; }
+  .reader [data-word] { height: 32px; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .reader {
+    inset: calc(env(safe-area-inset-top) + 16px) auto calc(env(safe-area-inset-bottom) + 16px) calc(env(safe-area-inset-left) + 16px);
+    width: 46vw;
+    height: 100%;
+    padding-inline: 3.5vw;
+    border-width: 5px 6px 7px 5px;
+  }
+  .reader::after { left: 94%; top: 46%; width: 24%; transform: rotate(-43deg); }
+}

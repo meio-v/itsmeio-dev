@@ -12,7 +12,6 @@ import {
 
 import type {
   MallRideCanvasProps,
-  SceneCommandPort,
 } from "../_lib/scene-contract";
 import styles from "../mall.module.css";
 import { MallPoster } from "./MallPoster";
@@ -100,6 +99,7 @@ function getBrowserCapability(): RideCapability {
 }
 
 export function MallSceneSlot({
+  children,
   featuredTitle,
   onEvent,
   onPortReady,
@@ -177,8 +177,10 @@ export function MallSceneSlot({
       <MallRideCanvas
         featuredTitle={featuredTitle}
         onEvent={handleRuntimeEvent}
-        onPortReady={onPortReady as (port: SceneCommandPort | null) => void}
-      />
+        onPortReady={onPortReady}
+      >
+        {children}
+      </MallRideCanvas>
     </SceneErrorBoundary>
   );
 }

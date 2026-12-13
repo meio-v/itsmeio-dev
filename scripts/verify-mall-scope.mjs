@@ -55,10 +55,9 @@ assert.deepEqual(currentPackage.devDependencies, {
 const experiencePath = "app/mall/_components/MallExperience.tsx";
 const after = await readFile(new URL(`../${experiencePath}`, import.meta.url), "utf8");
 const authoredCopy = [
-  "Take the long way in",
   "Hey! How are you? I hope you&apos;re having a great day.",
-  "After Hours Mall",
-  "Add token",
+  "RIDE WITH ME",
+  "Insert coin to start ride. Free play.",
   "No disc inserted",
 ];
 const currentlyPlaying = await readFile(

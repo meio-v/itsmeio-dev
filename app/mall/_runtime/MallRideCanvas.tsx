@@ -5,11 +5,11 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ReactNode,
   type RefObject,
 } from "react";
 import type { MallRideCanvasProps, SceneCommandPort } from "../_lib/scene-contract";
 import { MallRideRuntime, type RideDebugSnapshot } from "./MallRideRuntime";
+import { TouchDeck } from "./TouchDeck";
 
 function subscribeToLocation(callback: () => void) {
   window.addEventListener("popstate", callback);
@@ -25,6 +25,7 @@ type MallDebugWindow = Window & {
 };
 
 export function MallRideCanvas({
+  children,
   featuredTitle,
   onEvent,
   onPortReady,
@@ -95,38 +96,8 @@ export function MallRideCanvas({
       data-featured-title={featuredTitle ?? undefined}
     >
       <canvas ref={canvasRef} className="mall-ride-canvas" aria-hidden="true" />
-      <div className="mall-touch-controls" aria-label="Touch ride controls">
-        <div className="mall-touch-steer">
-          <HoldButton
-            label="Steer left"
-            onChange={(pressed) => runtimeRef.current?.setVirtualInput({ steer: pressed ? -1 : 0 })}
-          >
-            ←
-          </HoldButton>
-          <HoldButton
-            label="Steer right"
-            onChange={(pressed) => runtimeRef.current?.setVirtualInput({ steer: pressed ? 1 : 0 })}
-          >
-            →
-          </HoldButton>
-        </div>
-        <div className="mall-touch-pedals">
-          <HoldButton
-            label="Accelerate"
-            onChange={(pressed) => runtimeRef.current?.setVirtualInput({ throttle: pressed ? 1 : 0 })}
-          >
-            GO
-          </HoldButton>
-          <HoldButton
-            label="Brake or reverse"
-            onChange={(pressed) =>
-              runtimeRef.current?.setVirtualInput({ brakeReverse: pressed ? 1 : 0 })
-            }
-          >
-            STOP
-          </HoldButton>
-        </div>
-      </div>
+      {children}
+      <TouchDeck runtime={runtimeRef} />
       {debugEnabled ? <RideDebugPanel runtimeRef={runtimeRef} /> : null}
     </div>
   );
@@ -155,36 +126,10 @@ function RideDebugPanel({
       <span>
         X {snapshot.position.x.toFixed(1)} / Z {snapshot.position.z.toFixed(1)}
       </span>
-      <span>{snapshot.groundedWheels}/4 CONTACTS</span>
+      <span>{snapshot.groundedWheels}/2 CONTACTS</span>
       <span>{snapshot.drawCalls} CALLS</span>
       <span>{snapshot.triangles.toLocaleString()} TRIS</span>
     </output>
-  );
-}
-
-function HoldButton({
-  label,
-  children,
-  onChange,
-}: {
-  label: string;
-  children: ReactNode;
-  onChange(pressed: boolean): void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onPointerDown={(event) => {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        onChange(true);
-      }}
-      onPointerUp={() => onChange(false)}
-      onPointerCancel={() => onChange(false)}
-      onLostPointerCapture={() => onChange(false)}
-    >
-      {children}
-    </button>
   );
 }
 

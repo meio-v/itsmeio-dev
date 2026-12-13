@@ -10,52 +10,11 @@ import { PostCard } from "./PostCard";
 import { CurrentlyPlaying } from "./CurrentlyPlaying";
 import { SquishCat } from "./SquishCat";
 import { PageShell } from "./PageShell";
+import { bio, linkedIn, PROJECTS } from "@/content/work";
 import type { PostMeta } from "@/lib/posts";
 import type { CurrentlyPlayingContent } from "@/lib/currently-playing";
 
 const TABS = ["DEVLOG", "ABOUT", "PORTFOLIO"] as const;
-
-interface Project {
-  title: string;
-  description: string;
-  tags: string[];
-}
-
-const PROJECTS: Project[] = [
-  {
-    title: "AI Business Intelligence Platform",
-    description:
-      "Led architecture and development of AI-driven integrations, knowledge graph modeling, and meeting ingestion pipelines for an executive-facing startup.",
-    tags: ["Python", "Neo4j", "OpenAI", "Auth0", "AWS", "Prompt Engineering"],
-  },
-  {
-    title: "Same-Day Delivery Platform",
-    description:
-      "Core backend developer on a parcel delivery PaaS operating across two countries. Owned architecture for multiple business-critical services.",
-    tags: [
-      "TypeScript",
-      "Express",
-      ".NET",
-      "AWS Lambda",
-      "DynamoDB",
-      "SQS/SNS",
-      "Terraform",
-      "Serverless",
-      "React",
-    ],
-  },
-  {
-    title: "Agency Work — Logistics, Education, B2B SaaS",
-    description:
-      "Full stack delivery across multiple client engagements spanning backend systems, client-facing dashboards, and cloud deployments.",
-    tags: ["Node.js", "TypeScript", "Django", "Laravel", ".NET", "C#"],
-  },
-  {
-    title: "Indie Game Development Journey",
-    description: "Currently exploring. More details soon.",
-    tags: ["Godot", "Blender", "GDScript"],
-  },
-];
 
 function About() {
   const { t } = useTheme();
@@ -96,7 +55,7 @@ function About() {
             husband, cat dad of 5.
           </p>
           <br />
-          <p>~10 years building software as a service, as a service ;)</p>
+          <p>{bio}</p>
           <br />
           <p>
             Currently exploring Godot and Blender. Also into weightlifting,
@@ -139,7 +98,7 @@ function Links() {
           {">"} github.com/meio-v
         </a>
         <a
-          href="https://www.linkedin.com/in/meio/"
+          href={linkedIn}
           target="_blank"
           rel="noopener noreferrer"
           style={{

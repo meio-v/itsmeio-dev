@@ -16,7 +16,7 @@ async function waitForRuntime(page) {
     undefined,
     { timeout: 20_000 },
   );
-  await page.getByRole("button", { name: "Add token" }).waitFor({
+  await page.getByRole("button", { name: "Insert coin to start ride. Free play." }).nth(1).waitFor({
     state: "visible",
   });
   await page.waitForFunction(
@@ -54,7 +54,7 @@ try {
   await page.goto(`${server.origin}/mall?rideDebug`, {
     waitUntil: "networkidle",
   });
-  await page.getByRole("heading", { name: /Come explore with me/i }).waitFor();
+  await page.getByRole("heading", { name: "RIDE WITH ME" }).waitFor();
   await page.getByRole("heading", { name: "Currently Playing" }).waitFor();
   await waitForRuntime(page);
   if (screenshotDirectory) {
@@ -64,7 +64,7 @@ try {
     });
   }
 
-  await page.getByRole("button", { name: "Add token" }).click();
+  await page.getByRole("button", { name: "Insert coin to start ride. Free play." }).first().click();
   await page.waitForFunction(
     () => window.__mallRideRuntime.getDebugSnapshot().mode === "driving",
   );
@@ -176,7 +176,7 @@ try {
   await fallbackPage.goto(`${server.origin}/mall`, { waitUntil: "networkidle" });
   await fallbackPage.getByText(/cannot run the ride/i).waitFor();
   await fallbackPage.getByRole("heading", { name: "Currently Playing" }).waitFor();
-  assert.equal(await fallbackPage.getByRole("button", { name: "Add token" }).isDisabled(), true);
+  assert.equal(await fallbackPage.getByRole("button", { name: "Insert coin to start ride. Free play." }).isDisabled(), true);
   await fallback.close();
 
   const failedRuntime = await browser.newContext({
@@ -201,7 +201,7 @@ try {
     .waitFor();
   await failedRuntimePage.getByRole("heading", { name: "Currently Playing" }).waitFor();
   assert.equal(
-    await failedRuntimePage.getByRole("button", { name: "Add token" }).isDisabled(),
+    await failedRuntimePage.getByRole("button", { name: "Insert coin to start ride. Free play." }).isDisabled(),
     true,
   );
   await failedRuntime.close();
@@ -216,7 +216,8 @@ try {
     waitUntil: "networkidle",
   });
   await waitForRuntime(mobilePage);
-  await mobilePage.getByRole("button", { name: "Add token" }).click();
+  await mobilePage.getByRole("button", { name: "Insert coin to start ride. Free play." }).last().click();
+  await mobilePage.getByRole("button", { name: "Brake", exact: true }).waitFor();
   await mobilePage.waitForFunction(
     () => window.__mallRideRuntime.getDebugSnapshot().mode === "driving",
   );
@@ -258,6 +259,7 @@ try {
   });
   assert.ok(mobileLayout.overflow <= 1, JSON.stringify(mobileLayout));
   assert.equal(mobileLayout.display, "flex");
+  assert.equal(mobileLayout.touchTargets.length, 4);
   assert.ok(
     mobileLayout.touchTargets.every(
       ({ width, height }) => width >= 44 && height >= 44,

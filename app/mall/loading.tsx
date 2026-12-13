@@ -9,7 +9,6 @@ export default function MallLoading() {
       <header className={styles.header}>
         <div className={styles.utilityRail}>
           <Link href="/">itsmeio.dev</Link>
-          <span aria-hidden="true">深夜営業中 / MALL WING 01 — AFTER HOURS</span>
         </div>
         <span className={styles.headerRule} aria-hidden="true" />
       </header>
