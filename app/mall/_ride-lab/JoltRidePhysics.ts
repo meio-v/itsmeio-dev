@@ -44,6 +44,8 @@ const MIN_GRIND_TANGENTIAL_SPEED = 2;
 
 type GrindWall = { axis: "x" | "z"; sign: -1 | 1 };
 
+export type StaticCourse = readonly (readonly [x: number, y: number, z: number, halfWidth: number, halfHeight: number, halfDepth: number])[];
+
 let joltModulePromise: Promise<JoltModule> | null = null;
 let interfaceLease: Promise<void> = Promise.resolve();
 
@@ -96,7 +98,7 @@ export class JoltRidePhysics {
   private steeringRecoverySign = 0;
   private disposed = false;
 
-  private constructor(Jolt: JoltModule, tuning: RideLabTuning, releaseInterfaceLease: () => void) {
+  private constructor(Jolt: JoltModule, tuning: RideLabTuning, releaseInterfaceLease: () => void, course?: StaticCourse) {
     this.Jolt = Jolt;
     this.tuning = tuning;
     this.releaseInterfaceLease = releaseInterfaceLease;
@@ -128,7 +130,11 @@ export class JoltRidePhysics {
     this.physicsSystem.SetGravity(gravity);
     Jolt.destroy(gravity);
 
-    this.createArena();
+    if (course) {
+      for (const box of course) this.createStaticBox(...box, 0);
+    } else {
+      this.createArena();
+    }
     this.motorcycleBody = this.createMotorcycleBody();
     this.positionOut = new Jolt.RVec3();
     this.rotationOut = new Jolt.Quat();
@@ -175,11 +181,11 @@ export class JoltRidePhysics {
     Jolt.destroy(vehicle);
   }
 
-  static async create(tuning: RideLabTuning) {
+  static async create(tuning: RideLabTuning, course?: StaticCourse) {
     const Jolt = await loadJolt();
     const releaseInterfaceLease = await acquireInterfaceLease();
     try {
-      return new JoltRidePhysics(Jolt, tuning, releaseInterfaceLease);
+      return new JoltRidePhysics(Jolt, tuning, releaseInterfaceLease, course);
     } catch (error) {
       releaseInterfaceLease();
       throw error;
@@ -250,6 +256,14 @@ export class JoltRidePhysics {
       this.grindReleaseSpeedMps = this.preserveReleasedGrindMomentum(releasedGrindWall, releasedGrindTangentialVelocity);
     }
     return this.snapshot();
+  }
+
+  touchingCourseBox(index: number) {
+    return this.physicsSystem.WereBodiesInContact(this.motorcycleBody.GetID(), this.staticBodyIds[index]);
+  }
+
+  horizontalVelocity(axis: "x" | "z") {
+    return axis === "x" ? this.linearVelocityOut.GetX() : this.linearVelocityOut.GetZ();
   }
 
   snapshot(): RideLabSnapshot {

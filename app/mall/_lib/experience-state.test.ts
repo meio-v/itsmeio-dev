@@ -117,3 +117,15 @@ test("graphics interruption recovers without forgetting driving intent", () => {
   assert.equal(restored.runtimeStatus, "ready");
   assert.equal(restored.controlMode, "driving");
 });
+
+test("a restored kiosk stays parked until the reader closes", () => {
+  const driving = mallExperienceReducer(initialMallExperienceState, { type: "insert-token" });
+  const reading = mallExperienceReducer(driving, { type: "open-poi", id: "work" });
+  const interrupted = mallExperienceReducer(reading, { type: "runtime-interrupted", reason: "Restoring graphics" });
+  const restored = mallExperienceReducer(interrupted, { type: "runtime-ready" });
+  assert.equal(restored.controlMode, "paused");
+  assert.equal(mallExperienceReducer(restored, { type: "close-poi" }).controlMode, "driving");
+  const closed = mallExperienceReducer(interrupted, { type: "close-poi" });
+  assert.equal(closed.controlMode, "paused");
+  assert.equal(mallExperienceReducer(closed, { type: "runtime-ready" }).controlMode, "driving");
+});

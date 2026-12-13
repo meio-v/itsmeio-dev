@@ -1,22 +1,16 @@
-import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
-import { OutlineEffect } from "three/addons/effects/OutlineEffect.js";
-import type {
-  RideControlMode,
-  SceneCommand,
-  SceneEvent,
-} from "../_lib/scene-contract";
+import type { RideControlMode, RoadStop, SceneCommand, SceneEvent } from "../_lib/scene-contract";
+import { JoltRidePhysics } from "../_ride-lab/JoltRidePhysics";
+import { DEFAULT_RIDE_LAB_TUNING as tuning } from "../_ride-lab/rideLabTuning";
+import type { RideLabSnapshot } from "../_ride-lab/rideLabTypes";
+import { loadRiderVisual } from "./riderVisual";
+import { createWallDetector, end, halfWidth, kioskZone, nearbySection, roadBounds, start } from "./bayRoad";
+import { createBayScene, loadBayKit } from "./bayScene";
+import { createCones, stepCone } from "./coneContact";
 import { InputController } from "./inputController";
-import { BENCHMARK, RIDE_TUNING } from "./rideTuning";
-import { RidePhysics } from "./ridePhysics";
-import { createVehicleVisual, type VehicleVisual } from "./vehicleVisual";
+import { createKioskApproach } from "./kioskApproach";
+import { createRideAudio } from "./rideAudio";
 import type { RideInput } from "./rideTypes";
-import {
-  createMallArtScene,
-  loadMallAssetLibrary,
-  type MallArtScene,
-  type MallAssetLibrary,
-} from "./art";
 
 type MallRideRuntimeOptions = {
   canvas: HTMLCanvasElement;
@@ -30,6 +24,7 @@ export type RideDebugSnapshot = {
   position: { x: number; z: number };
   camera: { x: number; y: number; z: number };
   groundedWheels: number;
+  tippedCones: number;
   drawCalls: number;
   triangles: number;
   startupMs: number;
@@ -40,43 +35,32 @@ export type RideDebugSnapshot = {
   contextStatus: "active" | "lost" | "disposed";
 };
 
-const quaternionIdentity = { x: 0, y: 0, z: 0, w: 1 };
-
-function damp(current: number, target: number, sharpness: number, delta: number) {
-  return THREE.MathUtils.lerp(current, target, 1 - Math.exp(-sharpness * delta));
-}
-
 export class MallRideRuntime {
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(51, 1, 0.08, 90);
+  private readonly camera = new THREE.PerspectiveCamera(51, 1, 0.08, 160);
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly outline: OutlineEffect;
-  private readonly physics: RidePhysics;
-  private readonly visual: VehicleVisual;
-  private readonly mallArt: MallArtScene;
+  private readonly vehicle = new THREE.Group();
+  private cones = createCones();
+  private detectWall = createWallDetector();
+  private soundedKiosk: RoadStop | null = null;
+  private readonly audio = createRideAudio(() => this.publishSound());
+  private readonly approach: ReturnType<typeof createKioskApproach>;
+  private readonly bay: ReturnType<typeof createBayScene>;
   private readonly input: InputController;
   private readonly resizeObserver: ResizeObserver;
-  private readonly cameraBall = new RAPIER.Ball(0.28);
-  private readonly cameraPosition = new THREE.Vector3();
-  private readonly cameraAim = new THREE.Vector3();
-  private readonly cameraForward = new THREE.Vector3();
-  private readonly cameraPivot = new THREE.Vector3();
-  private readonly cameraDesired = new THREE.Vector3();
-  private readonly cameraTravel = new THREE.Vector3();
-  private readonly cameraAimTarget = new THREE.Vector3();
-  private readonly previousPosition = new THREE.Vector3();
-  private readonly currentPosition = new THREE.Vector3();
-  private readonly previousRotation = new THREE.Quaternion();
-  private readonly currentRotation = new THREE.Quaternion();
+  private snapshot: RideLabSnapshot;
+  private stop: RoadStop | null = null;
+  private parked = false;
+  private hint: "waiting" | "visible" | "done" = "waiting";
+  private readonly forward = new THREE.Vector3();
+  private readonly aim = new THREE.Vector3();
+  private readonly desired = new THREE.Vector3();
   private readonly startTime = performance.now();
   private mode: RideControlMode = "attract";
+  private rideProjection = false;
   private reducedMotion = false;
   private lastFrameTime = performance.now();
   private accumulator = 0;
-  private steer = 0;
-  private lean = 0;
-  private lastSafeAnchor = 0;
-  private poiLatched = false;
   private disposed = false;
   private contextLost = false;
   private renderSamples = 0;
@@ -90,9 +74,13 @@ export class MallRideRuntime {
   private constructor(
     private readonly options: MallRideRuntimeOptions,
     context: WebGL2RenderingContext,
-    assets: MallAssetLibrary,
+    private readonly physics: JoltRidePhysics,
     private readonly createStartedAt: number,
+    kit: THREE.Group,
+    private readonly visual: Awaited<ReturnType<typeof loadRiderVisual>>,
   ) {
+    this.approach = createKioskApproach(options.controlSurface, options.onEvent);
+    this.bay = createBayScene(this.scene, this.cones, kit);
     this.renderer = new THREE.WebGLRenderer({
       canvas: options.canvas,
       context,
@@ -101,26 +89,11 @@ export class MallRideRuntime {
       powerPreference: "high-performance",
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.9;
-    this.renderer.shadowMap.enabled = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-    this.outline = new OutlineEffect(this.renderer, {
-      defaultThickness: 0.0045,
-      defaultColor: [0.055, 0.035, 0.095],
-      defaultAlpha: 0.82,
-      defaultKeepAlive: false,
-    });
-
-    this.scene.background = new THREE.Color(0x22231f);
-    this.scene.fog = new THREE.Fog(0x22231f, 38, 64);
-
-    this.physics = new RidePhysics(BENCHMARK.start);
-
-    this.visual = createVehicleVisual(assets);
-    this.mallArt = createMallArtScene(assets);
-    this.scene.add(this.mallArt.root);
-    this.scene.add(this.visual.root);
+    this.vehicle.add(this.visual.root);
+    this.scene.add(this.vehicle);
+    this.snapshot = this.physics.snapshot();
+    this.updateVisuals(0);
 
     this.input = new InputController(options.controlSurface);
     this.input.setEnabled(false);
@@ -128,38 +101,38 @@ export class MallRideRuntime {
     options.controlSurface.style.pointerEvents = "none";
     options.controlSurface.dataset.controlMode = this.mode;
     this.resizeObserver = new ResizeObserver(this.resize);
-    this.resizeObserver.observe(options.canvas);
+    this.resizeObserver.observe(options.controlSurface);
     options.canvas.addEventListener("webglcontextlost", this.onContextLost);
     options.canvas.addEventListener(
       "webglcontextrestored",
       this.onContextRestored,
     );
     options.controlSurface.addEventListener("keydown", this.onControlSurfaceKeyDown);
-    options.controlSurface.addEventListener("blur", this.onControlSurfaceBlur);
+    options.controlSurface.addEventListener("focusout", this.onControlSurfaceBlur);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
+    document.addEventListener("freeze", this.suspendRide);
 
-    const start = this.physics.chassis.translation();
-    this.previousPosition.set(start.x, start.y, start.z);
-    this.currentPosition.copy(this.previousPosition);
-    this.cameraPosition.set(start.x - 5, start.y + 2.7, start.z);
-    this.cameraAim.set(start.x + 1.5, start.y + 0.8, start.z);
     this.resize();
   }
 
   static async create(options: MallRideRuntimeOptions) {
     const createStartedAt = performance.now();
     performance.mark("mall:runtime-import-start");
-    const [, assets] = await Promise.all([
-      RAPIER.init(),
-      loadMallAssetLibrary(),
-    ]);
     const context = options.canvas.getContext("webgl2", {
       antialias: true,
       alpha: false,
       powerPreference: "high-performance",
     });
     if (!context) throw new Error("This browser does not provide WebGL 2.");
-    return new MallRideRuntime(options, context, assets, createStartedAt);
+    const physics = await JoltRidePhysics.create(tuning, roadBounds);
+    try {
+      const kit = await loadBayKit();
+      const visual = await loadRiderVisual();
+      return new MallRideRuntime(options, context, physics, createStartedAt, kit, visual);
+    } catch (error) {
+      physics.dispose();
+      throw error;
+    }
   }
 
   start() {
@@ -168,7 +141,12 @@ export class MallRideRuntime {
     this.startupMs = performance.now() - this.createStartedAt;
     this.lastFrameTime = performance.now();
     this.renderer.setAnimationLoop(this.frame);
+    this.publishSound();
     this.options.onEvent({ type: "runtime-ready" });
+  }
+
+  private publishSound() {
+    this.options.onEvent({ type: "sound-state", state: this.audio.getState(), muted: this.audio.isMuted() });
   }
 
   dispatch(command: SceneCommand) {
@@ -179,14 +157,27 @@ export class MallRideRuntime {
         break;
       case "set-motion-mode":
         this.reducedMotion = command.mode === "reduced";
-        if (this.reducedMotion && this.mode === "attract") {
-          this.updateReducedMotionCamera();
-        }
         break;
-      case "focus-poi":
-        this.resetToAnchor(BENCHMARK.safeAnchors.length - 1);
+      case "reset-ride":
+        this.resetRide();
+        if (this.mode === "driving") this.options.controlSurface.focus({ preventScroll: true });
+        break;
+      case "coin-audio":
+        this.audio.activate();
+        this.audio.cue("coin");
+        break;
+      case "park-at-kiosk":
+        if (this.mode !== "driving" || !this.stop || this.stop === "lookout") return;
+        this.parked = true;
+        this.audio.open();
+        this.setMode("paused");
         break;
       case "set-muted":
+        this.audio.setMuted(command.muted);
+        if (!command.muted) this.audio.activate();
+        this.publishSound();
+        break;
+      case "focus-poi":
         break;
     }
   }
@@ -197,23 +188,18 @@ export class MallRideRuntime {
 
   getDebugSnapshot(): RideDebugSnapshot {
     if (this.disposedSnapshot) return this.disposedSnapshot;
-    let groundedWheels = 0;
-    for (let wheel = 0; wheel < this.physics.vehicle.numWheels(); wheel += 1) {
-      groundedWheels += Number(
-        this.physics.vehicle.wheelIsInContact(wheel),
-      );
-    }
+    const { position, horizontalSpeedMps, wheelContacts } = this.snapshot;
     return {
       mode: this.mode,
-      speedKph:
-        Math.abs(this.physics.vehicle.currentVehicleSpeed()) * 3.6,
-      position: { x: this.currentPosition.x, z: this.currentPosition.z },
+      speedKph: horizontalSpeedMps * 3.6,
+      position: { x: position.x, z: position.z },
+      groundedWheels: wheelContacts,
+      tippedCones: this.cones.filter(cone => cone.remaining > 0).length,
       camera: {
         x: this.camera.position.x,
         y: this.camera.position.y,
         z: this.camera.position.z,
       },
-      groundedWheels,
       drawCalls: this.renderer.info.render.calls,
       triangles: this.renderer.info.render.triangles,
       startupMs: this.startupMs,
@@ -246,17 +232,19 @@ export class MallRideRuntime {
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
     this.input.dispose();
+    this.audio.dispose();
     this.options.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.options.canvas.removeEventListener(
       "webglcontextrestored",
       this.onContextRestored,
     );
     this.options.controlSurface.removeEventListener("keydown", this.onControlSurfaceKeyDown);
-    this.options.controlSurface.removeEventListener("blur", this.onControlSurfaceBlur);
+    this.options.controlSurface.removeEventListener("focusout", this.onControlSurfaceBlur);
     delete this.options.controlSurface.dataset.controlMode;
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    document.removeEventListener("freeze", this.suspendRide);
     this.physics.dispose();
-    this.mallArt.dispose();
+    this.bay.dispose();
     this.visual.dispose();
     this.scene.clear();
     this.renderer.dispose();
@@ -265,25 +253,21 @@ export class MallRideRuntime {
   private readonly frame = (time: number) => {
     if (this.disposed || this.contextLost) return;
     const renderStartedAt = performance.now();
-    const frameDelta = Math.min((time - this.lastFrameTime) / 1000, 0.1);
+    const frameDelta = THREE.MathUtils.clamp((time - this.lastFrameTime) / 1000, 0, 0.1);
     this.lastFrameTime = time;
 
     if (this.mode === "driving" && !document.hidden) {
       this.accumulator += frameDelta;
       let steps = 0;
-      while (this.accumulator >= RIDE_TUNING.fixedStep && steps < RIDE_TUNING.maxCatchUpSteps) {
+      while (this.accumulator >= tuning.fixedStep && steps < tuning.maxCatchUpSteps) {
         this.fixedUpdate(this.input.read());
-        this.accumulator -= RIDE_TUNING.fixedStep;
+        this.accumulator -= tuning.fixedStep;
         steps += 1;
       }
-      if (steps === RIDE_TUNING.maxCatchUpSteps) this.accumulator = 0;
-    } else if (this.mode === "attract" && !this.reducedMotion) {
-      this.updateAttractCamera(time);
+      if (steps === tuning.maxCatchUpSteps) this.accumulator = 0;
     }
-
-    const alpha = this.accumulator / RIDE_TUNING.fixedStep;
-    this.updateVisuals(frameDelta, alpha);
-    this.outline.render(this.scene, this.camera);
+    this.updateVisuals(this.mode === "paused" ? 0 : frameDelta);
+    this.renderer.render(this.scene, this.camera);
     const renderTime = performance.now() - renderStartedAt;
     this.renderSamples += 1;
     this.renderTimeTotal += renderTime;
@@ -296,186 +280,157 @@ export class MallRideRuntime {
   };
 
   private fixedUpdate(input: RideInput) {
-    this.previousPosition.copy(this.currentPosition);
-    this.previousRotation.copy(this.currentRotation);
-
-    const snapshot = this.physics.step(input);
-    this.steer = snapshot.steer;
-    this.currentPosition.set(
-      snapshot.position.x,
-      snapshot.position.y,
-      snapshot.position.z,
-    );
-    this.currentRotation.set(
-      snapshot.rotation.x,
-      snapshot.rotation.y,
-      snapshot.rotation.z,
-      snapshot.rotation.w,
-    );
-
-    if (input.reset || this.currentPosition.y < -2) this.resetToAnchor(this.lastSafeAnchor);
-    this.updateSafeAnchor();
-    this.checkArcadeTrigger();
+    if (input.reset) {
+      this.resetRide();
+      return;
+    }
+    if (this.parked && !input.throttle && !input.brakeReverse) return;
+    this.parked = false;
+    const previous = this.snapshot;
+    this.snapshot = this.physics.step({
+      throttle: input.throttle, brake: input.brakeReverse, steer: input.steer,
+      reset: false, aerialAction: false,
+    });
+    this.visual.update(this.snapshot, tuning.fixedStep, previous.horizontalSpeedMps);
+    this.audio.setDrive(this.snapshot.horizontalSpeedMps, this.snapshot.intent.throttle);
+    for (const cone of this.cones) {
+      if (stepCone(cone, previous, this.snapshot, tuning.fixedStep)) this.audio.cue("cone");
+    }
+    const impact = this.detectWall(this.physics);
+    if (impact) this.audio.cue("wall", Math.min(1, impact / 10));
+    const distance = this.snapshot.position.z;
+    if (this.hint === "waiting" && distance >= 30) {
+      this.hint = "visible";
+      this.options.onEvent({ type: "stop-hint", visible: true });
+    }
+    if (distance >= 90 || distance < 30) this.dismissHint();
+    const stop = nearbySection(this.snapshot);
+    const zone = kioskZone(this.snapshot.position);
+    this.approach.step(previous.position.z, this.snapshot.position.z, stop, performance.now(), zone);
+    if (this.soundedKiosk && this.soundedKiosk !== zone) this.soundedKiosk = null;
+    if (stop && stop !== "lookout" && stop !== this.soundedKiosk) {
+      this.audio.cue("kiosk");
+      this.soundedKiosk = stop;
+    }
+    this.publishStop(stop);
   }
 
-  private updateVisuals(delta: number, alpha: number) {
-    if (this.mode === "attract") return;
-    this.visual.root.position.lerpVectors(this.previousPosition, this.currentPosition, alpha);
-    this.visual.root.quaternion.slerpQuaternions(this.previousRotation, this.currentRotation, alpha);
-    const speedRatio = THREE.MathUtils.clamp(
-      Math.abs(this.physics.vehicle.currentVehicleSpeed()) /
-        RIDE_TUNING.topSpeedMps,
-      0,
-      1,
-    );
-    const leanTarget = this.steer * RIDE_TUNING.leanRadians * (0.25 + speedRatio * 0.75);
-    this.lean = damp(this.lean, leanTarget, RIDE_TUNING.leanResponse, delta);
-    this.visual.lean.rotation.x = this.lean;
-    this.visual.frontWheel.rotation.y = -this.steer * RIDE_TUNING.lowSpeedSteer;
-
-    const wheelSpin = this.physics.vehicle.wheelRotation(0) ?? 0;
-    this.visual.frontWheel.children[0]?.rotateY(wheelSpin * 0.02);
-    this.visual.rearWheel.children[0]?.rotateY(wheelSpin * 0.02);
-    this.updateChaseCamera(delta);
+  private publishStop(stop: RoadStop | null) {
+    if (this.stop === stop) return;
+    const surface = this.options.controlSurface;
+    if (this.mode === "driving" && surface.querySelector("[data-road-stop] :focus")) {
+      surface.focus({ preventScroll: true });
+    }
+    this.stop = stop;
+    this.options.onEvent({ type: "nearby-section", id: stop });
   }
 
-  private updateChaseCamera(delta: number) {
-    const position = this.visual.root.position;
-    const forward = this.cameraForward
-      .set(1, 0, 0)
-      .applyQuaternion(this.visual.root.quaternion)
-      .normalize();
-    const pivot = this.cameraPivot.set(
-      position.x,
-      position.y + 0.92,
-      position.z,
-    );
-    const desired = this.cameraDesired
-      .copy(pivot)
-      .addScaledVector(forward, -RIDE_TUNING.cameraDistance);
-    desired.y += RIDE_TUNING.cameraHeight;
-    const direction = this.cameraTravel.copy(desired).sub(pivot);
-    const distance = direction.length();
-    direction.normalize();
-    const hit = this.physics.world.castShape(
-      pivot,
-      quaternionIdentity,
-      direction,
-      this.cameraBall,
-      0.04,
-      distance,
-      true,
-      undefined,
-      undefined,
-      this.physics.chassisCollider,
-      this.physics.chassis,
-    );
-    if (hit) desired.copy(pivot).addScaledVector(direction, Math.max(0.45, hit.time_of_impact - 0.18));
-
-    const aim = this.cameraAimTarget
-      .copy(pivot)
-      .addScaledVector(forward, RIDE_TUNING.cameraLookAhead);
-    aim.y += 0.18;
-    aim.z += this.steer * 0.55;
-    this.cameraPosition.lerp(desired, 1 - Math.exp(-RIDE_TUNING.cameraPositionSharpness * delta));
-    this.cameraAim.lerp(aim, 1 - Math.exp(-RIDE_TUNING.cameraAimSharpness * delta));
-    this.camera.position.copy(this.cameraPosition);
-    this.camera.lookAt(this.cameraAim);
-    this.camera.fov = damp(
-      this.camera.fov,
-      51 + Math.abs(this.physics.vehicle.currentVehicleSpeed()) * 0.65,
-      3,
-      delta,
-    );
-    this.camera.updateProjectionMatrix();
+  private dismissHint() {
+    if (this.hint !== "visible") return;
+    this.hint = "done";
+    this.options.onEvent({ type: "stop-hint", visible: false });
   }
 
-  private updateAttractCamera(time: number) {
-    const elapsed = (time - this.startTime) / 1000;
-    const target = new THREE.Vector3(-9.5, 0.55, 4.6);
-    this.camera.position.set(
-      target.x - 5.2 + Math.sin(elapsed * 0.18) * 0.7,
-      3.25 + Math.sin(elapsed * 0.32) * 0.12,
-      target.z + 3.1,
-    );
-    this.camera.lookAt(target.x + 2, target.y + 0.7, target.z);
+  private resetRide() {
+    this.dismissHint();
+    this.hint = "waiting";
+    this.parked = false;
+    this.approach.reset();
+    this.audio.reset();
+    this.soundedKiosk = null;
+    this.detectWall = createWallDetector();
+    this.physics.reset();
+    this.visual.reset();
+    this.snapshot = this.physics.snapshot();
+    this.cones = createCones();
+    this.publishStop(null);
+    this.bay.updateWindows(null, 0, true);
+    this.updateVisuals(0);
   }
 
-  private updateReducedMotionCamera() {
-    const target = new THREE.Vector3(-9.5, 0.55, 4.6);
-    this.camera.position.set(target.x - 5.2, 3.25, target.z + 3.1);
-    this.camera.lookAt(target.x + 2, target.y + 0.7, target.z);
+  private updateVisuals(delta: number) {
+    const { position, rotation } = this.snapshot;
+    this.vehicle.position.set(position.x, position.y, position.z);
+    this.vehicle.quaternion.set(rotation.x, rotation.y, rotation.z, rotation.w);
+    this.visual.setAttractPose?.(this.vehicle, !this.rideProjection);
+    if (this.mode === "attract" && !this.reducedMotion) this.visual.update(this.snapshot, delta);
+    this.bay.update(this.cones, this.reducedMotion);
+    this.bay.updateWindows(this.stop, delta, this.reducedMotion);
+    if (this.mode === "paused") return;
+
+    this.forward.set(0, 0, 1).applyQuaternion(this.vehicle.quaternion);
+    this.forward.y = 0;
+    this.forward.normalize();
+    this.desired.copy(this.vehicle.position).addScaledVector(this.forward, -5.7);
+    if (!this.rideProjection) {
+      const orbit = this.reducedMotion ? 0 : Math.sin((performance.now() - this.startTime) / 3500) * 0.35;
+      this.desired.x += -2.1 + orbit;
+    }
+    this.desired.x = THREE.MathUtils.clamp(this.desired.x, -halfWidth + 0.35, halfWidth - 0.35);
+    this.desired.z = THREE.MathUtils.clamp(this.desired.z, start + 0.5, end - 0.5);
+    this.desired.y = 2.45;
+    this.camera.position.lerp(this.desired, delta && !this.reducedMotion ? 1 - Math.exp(-12 * delta) : 1);
+    this.aim.copy(this.vehicle.position).addScaledVector(this.forward, 1.1);
+    this.aim.y = 1.28;
+    this.camera.lookAt(this.aim);
+    this.approach.project(this.camera, this.reducedMotion, performance.now());
   }
 
   private setMode(mode: RideControlMode) {
     const changed = this.mode !== mode;
     this.mode = mode;
+    if (mode === "paused" && !this.parked) this.audio.pause();
+    if (mode === "driving" && !document.hidden) {
+      if (this.parked) this.audio.activate();
+      else this.audio.resume();
+    }
+    if (mode !== "paused") this.rideProjection = mode === "driving";
+    this.updateProjection();
     this.options.controlSurface.dataset.controlMode = mode;
     this.input.setEnabled(mode === "driving");
-    this.options.controlSurface.dataset.controlMode = mode;
     this.options.controlSurface.tabIndex = mode === "driving" ? 0 : -1;
     this.options.controlSurface.style.pointerEvents = mode === "driving" ? "auto" : "none";
     if (mode === "driving") this.options.controlSurface.focus({ preventScroll: true });
-    if (mode !== "driving") this.accumulator = 0;
+    if (mode !== "driving") {
+      this.dismissHint();
+      this.approach.dismiss();
+      this.accumulator = 0;
+      if (!this.parked) {
+        this.publishStop(null);
+        this.bay.updateWindows(null, 0, true);
+      }
+    }
+    if (changed && mode === "attract") this.resetRide();
     if (changed) {
       this.options.onEvent({ type: "control-mode-changed", mode });
     }
   }
 
-  private resetToAnchor(index: number) {
-    const anchor = BENCHMARK.safeAnchors[index] ?? BENCHMARK.safeAnchors[0];
-    this.lastSafeAnchor = index;
-    this.physics.reset(anchor);
-    this.currentPosition.set(anchor.x, anchor.y, anchor.z);
-    this.previousPosition.copy(this.currentPosition);
-    this.currentRotation.set(0, Math.sin(anchor.yaw / 2), 0, Math.cos(anchor.yaw / 2));
-    this.previousRotation.copy(this.currentRotation);
-    this.visual.root.position.copy(this.currentPosition);
-    this.visual.root.quaternion.copy(this.currentRotation);
-    this.accumulator = 0;
-    this.steer = 0;
-    this.lean = 0;
-    this.poiLatched = false;
-  }
-
-  private updateSafeAnchor() {
-    let nearest = this.lastSafeAnchor;
-    let nearestDistance = 3.4;
-    BENCHMARK.safeAnchors.forEach((anchor, index) => {
-      const distance = Math.hypot(this.currentPosition.x - anchor.x, this.currentPosition.z - anchor.z);
-      if (distance < nearestDistance) {
-        nearest = index;
-        nearestDistance = distance;
-      }
-    });
-    this.lastSafeAnchor = nearest;
-  }
-
-  private checkArcadeTrigger() {
-    const distance = Math.hypot(
-      this.currentPosition.x - BENCHMARK.arcadeTrigger.x,
-      this.currentPosition.z - BENCHMARK.arcadeTrigger.z,
-    );
-    if (distance <= BENCHMARK.arcadeTrigger.radius && !this.poiLatched) {
-      this.poiLatched = true;
-      this.setMode("paused");
-      this.options.onEvent({ type: "entered-poi", id: "currently-playing" });
-    } else if (distance > BENCHMARK.arcadeTrigger.radius * 1.5) {
-      this.poiLatched = false;
+  private updateProjection() {
+    const narrowPortrait = this.camera.aspect < 1 && this.options.controlSurface.clientWidth < 520;
+    this.camera.zoom = narrowPortrait && this.rideProjection ? 0.55 : 1;
+    const height = this.options.controlSurface.clientHeight;
+    const scale = height >= 388 && this.options.controlSurface.clientWidth >= 510 ? 2 : 1;
+    const invitationHeight = height < 164 ? 26 : THREE.MathUtils.clamp(Math.floor(height / 4), 37 * scale + 4, 47 * scale);
+    const orbitClearance = height * 0.193;
+    const shift = invitationHeight + 6 - orbitClearance;
+    if (!this.rideProjection && height && shift > 0) {
+      const { aspect } = this.camera;
+      this.camera.setViewOffset(aspect, 1, 0, shift / height, aspect, 1);
+    } else {
+      this.camera.clearViewOffset();
     }
   }
 
   private readonly resize = () => {
-    const rect = this.options.canvas.getBoundingClientRect();
+    const rect = this.options.controlSurface.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
-    this.outline.setSize(rect.width, rect.height);
-    // OutlineEffect writes pixel dimensions back as CSS dimensions. Restore the
-    // canvas to the responsive frame while keeping the backing buffer explicit.
     this.renderer.setSize(rect.width, rect.height, false);
     this.options.canvas.style.width = "100%";
     this.options.canvas.style.height = "100%";
     this.camera.aspect = rect.width / rect.height;
-    this.camera.updateProjectionMatrix();
+    this.updateProjection();
+    if (this.firstFrameRendered && !this.contextLost) this.renderer.render(this.scene, this.camera);
   };
 
   private readonly onContextLost = (event: Event) => {
@@ -500,8 +455,14 @@ export class MallRideRuntime {
     this.options.onEvent({ type: "runtime-ready" });
   };
 
+  private readonly suspendRide = () => {
+    this.audio.pause();
+    if (this.mode === "driving") this.setMode("attract");
+  };
+
   private readonly onVisibilityChange = () => {
-    if (document.hidden && this.mode === "driving") this.setMode("attract");
+    if (document.hidden) this.suspendRide();
+    else if (this.mode === "driving") this.audio.resume();
   };
 
   private readonly onControlSurfaceKeyDown = (event: KeyboardEvent) => {
