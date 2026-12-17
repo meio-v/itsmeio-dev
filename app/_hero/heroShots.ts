@@ -24,6 +24,8 @@ export type Shot = {
   target: Vector3;
   fov: number;
   offset: readonly [number, number];
+  // Portrait screens centre the target and lift it by this fraction of the height.
+  portraitLift?: number;
 };
 
 const specs: Record<MenuItem | "arcade" | "inside", ShotSpec> = {
@@ -63,8 +65,8 @@ export const shots = Object.fromEntries(
   Object.entries(specs).map(([name, spec]) => [name, shotFromSpec(spec)]),
 ) as Record<keyof typeof specs, Shot>;
 
-export function orbitEye(shot: Shot, item: MenuItem, seconds: number, into: Vector3) {
-  const [yawAmplitude, pitchAmplitude] = orbit[item];
+export function orbitEye(shot: Shot, item: MenuItem, seconds: number, into: Vector3, amount = 1) {
+  const [yawAmplitude, pitchAmplitude] = orbit[item].map((degrees) => degrees * amount);
   const u = (2 * Math.PI * seconds) / orbitSeconds;
   const base = new Spherical().setFromVector3(into.copy(shot.eye).sub(shot.target));
   base.theta += rad(yawAmplitude * Math.sin(u));

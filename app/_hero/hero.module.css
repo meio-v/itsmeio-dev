@@ -20,7 +20,14 @@
 
 /* The cabinet sits in front of the scene; its CRT is a transparent hole. */
 .cabinet { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; pointer-events: none; will-change: transform, opacity; }
-.cabinetFrame { position: relative; height: min(92vh, calc(96vw * 1557 / 1024)); aspect-ratio: 1024 / 1557; }
+.cabinetFrame {
+  position: relative;
+  height: min(92vh, calc(96vw * 1557 / 1024));
+  aspect-ratio: 1024 / 1557;
+  container-type: inline-size;
+  /* One sprite pixel of controls.png, scaled with the cabinet. */
+  --u: 0.31cqw;
+}
 .cabinetArt { display: block; width: 100%; height: 100%; }
 .marquee {
   position: absolute;
@@ -33,8 +40,9 @@
   place-items: center;
   color: #2c1b30;
   background: repeating-linear-gradient(transparent 0 2px, rgb(177 74 46 / 8%) 2px 3px), radial-gradient(ellipse, #fffde1 15%, #ffc676 78%, #f6a26b);
-  font: italic 800 clamp(14px, 3.6vh, 40px) / 1 "Bricolage Grotesque", sans-serif;
+  font: italic 800 6cqw / 1 "Bricolage Grotesque", sans-serif;
   letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 .aperture {
   position: absolute;
@@ -57,7 +65,7 @@
   align-items: flex-end;
   justify-content: center;
   gap: 2%;
-  padding-bottom: 6%;
+  padding: 0 4% 7%;
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -71,8 +79,10 @@
   background: url("/mall/cabinet/controls.png") no-repeat;
   image-rendering: pixelated;
 }
-.coinSprite { width: 44px; height: 44px; background-size: 718px 1300px; background-position: 0 -984px; }
-.insertSprite { width: 270px; height: 40px; margin-top: 2px; background-size: 718px 1300px; background-position: -180px -984px; }
+.coinSprite,
+.insertSprite { flex: none; background-size: calc(359 * var(--u)) calc(650 * var(--u)); }
+.coinSprite { width: calc(22 * var(--u)); height: calc(22 * var(--u)); background-position: 0 calc(-492 * var(--u)); }
+.insertSprite { width: calc(135 * var(--u)); height: calc(20 * var(--u)); margin-top: calc(1 * var(--u)); background-position: calc(-90 * var(--u)) calc(-492 * var(--u)); }
 @keyframes blink { 50% { opacity: 0.25; } }
 
 /* R2 menu layer, authored at 1600×900 and scaled to fit. */
@@ -80,10 +90,10 @@
   position: absolute;
   z-index: 3;
   left: 0;
-  top: 50%;
+  top: 0;
   width: 1600px;
   height: 900px;
-  transform-origin: 0 50%;
+  transform-origin: 0 0;
   visibility: hidden;
   pointer-events: none;
 }
@@ -173,17 +183,27 @@
 }
 /* goggles.png lens pair centre is at 40.5% / 55.7%; land it on the booster pair. */
 .lens img {
+  --lw: 283vw;
+  --lx: 73.6vw;
+  --ly: 47vh;
   position: absolute;
-  width: 283vw;
+  width: var(--lw);
   max-width: none;
-  left: calc(73.6vw - 0.405 * 283vw);
-  top: calc(47vh - 0.557 * 283vw * 1365 / 2048);
+  left: calc(var(--lx) - 0.405 * var(--lw));
+  top: calc(var(--ly) - 0.557 * var(--lw) * 1365 / 2048);
   image-rendering: pixelated;
   transform-origin: 40.5% 55.7%;
   animation: lensShrink 260ms cubic-bezier(.3,.7,.2,1) both;
 }
 @keyframes lensShrink { from { scale: 1; } to { scale: 0.72; } }
 @keyframes lensCut { from { opacity: 0.85; } }
+
+/* Portrait phones: the boosters sit centred, wider apart. */
+.hero[data-portrait] .lens img { --lw: 430vw; --lx: 50vw; --ly: 42vh; }
+/* Portrait bursts: the band takes the bottom strip so both boosters stay in view. */
+.hero[data-portrait] .burstBand,
+.hero[data-portrait][data-hero-phase] .burst[data-item] .burstBand { inset: 62% 0 0 0; clip-path: polygon(0 14%, 100% 0, 100% 100%, 0 100%); }
+.hero[data-portrait] .burstWord { top: 80%; font-size: 21vw; }
 
 .visuallyHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

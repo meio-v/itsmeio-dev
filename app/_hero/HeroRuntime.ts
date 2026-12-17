@@ -27,6 +27,7 @@ function lerpShot(a: Shot, b: Shot, t: number): Shot {
       THREE.MathUtils.lerp(a.offset[0], b.offset[0], t),
       THREE.MathUtils.lerp(a.offset[1], b.offset[1], t),
     ],
+    portraitLift: THREE.MathUtils.lerp(a.portraitLift ?? 0.17, b.portraitLift ?? 0.17, t),
   };
 }
 
@@ -39,6 +40,8 @@ export class HeroRuntime {
   private orbitItem: MenuItem | null = null;
   private orbitStart = 0;
   private reduced = false;
+  // Phones: a smaller orbit (the pixel ratio is capped at 1.5 everywhere).
+  light = false;
   private disposed = false;
   private last = performance.now();
   private readonly scratch = new THREE.Vector3();
@@ -103,7 +106,7 @@ export class HeroRuntime {
     const eye = new THREE.Vector3()
       .setFromSphericalCoords(1.45, THREE.MathUtils.degToRad(84), THREE.MathUtils.degToRad(180))
       .add(pivot);
-    return { eye: toWorld(eye), target: toWorld(pivot.clone()), fov: 40, offset: [-0.24, 0.02] };
+    return { eye: toWorld(eye), target: toWorld(pivot.clone()), fov: 40, offset: [-0.24, 0.02], portraitLift: 0.08 };
   }
 
   start() {
@@ -139,7 +142,7 @@ export class HeroRuntime {
       return lerpShot(this.move.from, this.move.to, ease(t));
     }
     if (this.orbitItem) {
-      const eye = orbitEye(this.current, this.orbitItem, (now - this.orbitStart) / 1000, this.scratch.clone());
+      const eye = orbitEye(this.current, this.orbitItem, (now - this.orbitStart) / 1000, this.scratch.clone(), this.light ? 0.5 : 1);
       return { ...this.current, eye };
     }
     return this.current;
@@ -178,11 +181,17 @@ export class HeroRuntime {
     );
 
     const camera = this.camera;
-    camera.fov = shot.fov;
-    camera.aspect = rect.width / rect.height;
+    const aspect = rect.width / rect.height;
+    // Portrait keeps the R2 camera but widens the view so the landscape frame's
+    // height spans the screen's width, and centres the rider above the menu.
+    const portrait = aspect < 1;
+    const fov = portrait ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(shot.fov / 2)) / aspect)) : shot.fov;
+    const offset = portrait ? [0, shot.portraitLift ?? 0.17] : shot.offset;
+    camera.fov = fov;
+    camera.aspect = aspect;
     camera.position.copy(shot.eye);
     camera.lookAt(shot.target);
-    camera.setViewOffset(rect.width, rect.height, shot.offset[0] * rect.width, shot.offset[1] * rect.height, rect.width, rect.height);
+    camera.setViewOffset(rect.width, rect.height, offset[0] * rect.width, offset[1] * rect.height, rect.width, rect.height);
     camera.updateProjectionMatrix();
     this.renderer.render(this.scene, camera);
   };

@@ -12,6 +12,25 @@ type Phase = "checking" | "arcade" | "dive" | "menu" | "burst";
 const DIVED = "hero51:dived";
 const labels: Record<MenuItem, string> = { work: "Work", devlog: "Devlog", games: "Games", ride: "Ride" };
 const timing = { zoom: 650, flash: 520, settle: 450, burst: 380, lens: 260, placeholder: 460, reduced: 220 };
+// Phones: same flow, lighter effects, and each page burst is a ~1 s cut.
+const lightTiming = { burst: 600, lens: 400, placeholder: 1000 };
+
+function isLight() {
+  return window.matchMedia("(pointer: coarse)").matches || Math.min(window.innerWidth, window.innerHeight) < 600;
+}
+
+type Layout = { scale: number; x: number; y: number; portrait: boolean };
+
+// The R2 menu block spans roughly x 80–790 and y 190–680 of the 1600×900 layer.
+function fitMenu(width: number, height: number): Layout {
+  if (width < height) {
+    // Portrait: the labels form a column in the lower third, the rider stays above.
+    const scale = Math.min((0.92 * width) / 710, (0.36 * height) / 490);
+    return { scale, x: 0.04 * width - 80 * scale, y: height - 28 - 680 * scale, portrait: true };
+  }
+  const scale = Math.min(width / MENU_WIDTH, height / MENU_HEIGHT);
+  return { scale, x: 0, y: (height - MENU_HEIGHT * scale) / 2, portrait: false };
+}
 
 function hasWebGL2() {
   try {
@@ -44,10 +63,12 @@ export function HeroExperience() {
   const [burst, setBurst] = useState<{ item: Page; cut: 1 | 2 } | null>(null);
   const [flash, setFlash] = useState(false);
   const [ready, setReady] = useState(false);
-  const [scale, setScale] = useState(1);
+  const [layout, setLayout] = useState<Layout>({ scale: 1, x: 0, y: 0, portrait: false });
+  const scale = layout.scale;
   const phaseRef = useRef<Phase>("checking");
   const focusedRef = useRef<MenuItem>("work");
   const reduced = useRef(false);
+  const light = useRef(false);
   const runtime = useRef<HeroRuntime | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const menuCanvas = useRef<HTMLCanvasElement>(null);
@@ -72,13 +93,14 @@ export function HeroExperience() {
     timers.current.push(window.setTimeout(run, ms));
   };
 
-  // Phones and browsers without WebGL 2 go straight to the blog.
+  // Only a browser that can't run WebGL 2 goes straight to the blog.
   useLayoutEffect(() => {
-    if (window.matchMedia("(max-width: 390px)").matches || !hasWebGL2()) {
+    if (!hasWebGL2()) {
       router.replace("/blog");
       return;
     }
     reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    light.current = isLight();
     let dived = false;
     try {
       dived = sessionStorage.getItem(DIVED) === "1";
@@ -92,7 +114,7 @@ export function HeroExperience() {
 
   // Menu layer scale: the R2 layout is authored at 1600×900.
   useLayoutEffect(() => {
-    const fit = () => setScale(Math.min(window.innerWidth / MENU_WIDTH, window.innerHeight / MENU_HEIGHT));
+    const fit = () => setLayout(fitMenu(window.innerWidth, window.innerHeight));
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
@@ -110,6 +132,7 @@ export function HeroExperience() {
         if (cancelled) return created.dispose();
         runtime.current = created;
         created.setReducedMotion(reduced.current);
+        created.light = light.current;
         if (phaseRef.current === "arcade") {
           created.screenRect = () => aperture.current?.getBoundingClientRect() ?? null;
           created.goTo(shots.arcade, 0, null);
@@ -240,15 +263,17 @@ export function HeroExperience() {
       }
       setBurst({ item: page, cut: 1 });
       const scene = runtime.current;
+      const pace = light.current ? { ...timing, ...lightTiming } : timing;
       if (page === "work") {
         // Booster cut, then the red-lens cut into the blog masthead.
         if (scene) scene.goTo(scene.boosterShot, 0, null);
-        later(timing.burst, () => setBurst({ item: page, cut: 2 }));
-        later(timing.burst + timing.lens, () => go(page));
+        later(pace.burst, () => setBurst({ item: page, cut: 2 }));
+        later(pace.burst + pace.lens, () => go(page));
       } else {
+        // Placeholder: a zoom on desktop, a single held cut on phones.
         const shot = shots[page];
-        scene?.goTo({ ...shot, fov: shot.fov * 0.55 }, timing.placeholder, null);
-        later(timing.placeholder, () => go(page));
+        scene?.goTo({ ...shot, fov: shot.fov * 0.55 }, light.current ? 0 : pace.placeholder, null);
+        later(pace.placeholder, () => go(page));
       }
     },
     [enter, finishDive, focusItem, go],
@@ -306,6 +331,7 @@ export function HeroExperience() {
     <main
       className={styles.hero}
       data-hero-phase={phase}
+      data-portrait={layout.portrait || undefined}
       data-hero-ready={ready || undefined}
       onClick={(event) => {
         if (phase === "arcade" && !(event.target as HTMLElement).closest("a")) dive();
@@ -335,7 +361,8 @@ export function HeroExperience() {
       <div
         className={styles.menu}
         data-live={menuLive || undefined}
-        style={{ transform: `translateY(-50%) scale(${scale})` }}
+        data-portrait={layout.portrait || undefined}
+        style={{ transform: `translate(${layout.x}px, ${layout.y}px) scale(${scale})` }}
         onKeyDown={onMenuKey}
         role="menu"
         aria-label="Ride With Me"
