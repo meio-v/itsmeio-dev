@@ -1,0 +1,44 @@
+"use client";
+
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { formatCount, STORAGE_KEY } from "@/lib/squish-score";
+import styles from "../blog.module.css";
+
+function readStored() {
+  try {
+    return Number.parseInt(localStorage.getItem(STORAGE_KEY) ?? "", 10) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function SquishTile() {
+  const stored = useSyncExternalStore(() => () => undefined, readStored, () => null);
+  const [added, setAdded] = useState(0);
+  const [hit, setHit] = useState(false);
+  const release = useRef<number | undefined>(undefined);
+  const count = stored === null ? null : stored + added;
+
+  useEffect(() => () => window.clearTimeout(release.current), []);
+
+  function squish() {
+    setAdded((value) => value + 1);
+    setHit(true);
+    window.clearTimeout(release.current);
+    release.current = window.setTimeout(() => setHit(false), 110);
+    try {
+      localStorage.setItem(STORAGE_KEY, String(readStored() + 1));
+    } catch {}
+  }
+
+  return (
+    <button type="button" className={styles.cat} onClick={squish}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={hit ? "/cat_hit.png" : "/cat_idle.png"} width={60} height={74} alt="" />
+      <span>
+        <span className={styles.catLabel}>Squish Cat</span>
+        {count !== null && count > 0 && <small aria-live="polite">{formatCount(count)}</small>}
+      </span>
+    </button>
+  );
+}
