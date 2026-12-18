@@ -292,33 +292,6 @@
   100% { opacity: 1; }
 }
 
-.burst[data-cut="2"] { background: #08140d; animation: lensCut 260ms ease-out both; }
-.lens {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse at 60% 50%, transparent 30%, rgb(5 14 8 / 70%)),
-    repeating-linear-gradient(transparent 0 2px, rgb(100 190 100 / 8%) 2px 4px);
-}
-/* goggles.png lens pair centre is at 40.5% / 55.7%; land it on the booster pair. */
-.lens img {
-  --lw: 283vw;
-  --lx: 73.6vw;
-  --ly: 47vh;
-  position: absolute;
-  width: var(--lw);
-  max-width: none;
-  left: calc(var(--lx) - 0.405 * var(--lw));
-  top: calc(var(--ly) - 0.557 * var(--lw) * 1365 / 2048);
-  image-rendering: pixelated;
-  transform-origin: 40.5% 55.7%;
-  animation: lensShrink 260ms cubic-bezier(.3,.7,.2,1) both;
-}
-@keyframes lensShrink { from { scale: 1; } to { scale: 0.72; } }
-@keyframes lensCut { from { opacity: 0.85; } }
-
-/* Portrait phones: the boosters sit centred, wider apart. */
-.hero[data-portrait] .lens img { --lw: 430vw; --lx: 50vw; --ly: 42vh; }
 /* Portrait bursts: the band takes the bottom strip so both boosters stay in view. */
 .hero[data-portrait] .burstBand,
 .hero[data-portrait][data-hero-phase] .burst[data-item] .burstBand { inset: 62% 0 0 0; clip-path: polygon(0 14%, 100% 0, 100% 100%, 0 100%); }

@@ -16,13 +16,13 @@ const timing = { zoom: 1100, flash: 950, settle: 700, reduced: 220 };
 // Page bursts (decisions 55 and 60): the shot and the giant word arrive together, then the word holds
 // in that shot and drops out five times at 12 Hz from settle + 20 ms (50 ms off, 33⅓ ms on), back on
 // by settle + 403⅓, before the cut. Times from selection.
-// Work: twin boosters 0–380, settle to 830, red lenses for 260, page at 1090.
+// Work: twin boosters 0–380, settle to 910, page at 910.
 // Devlog and Games: the 460 ms push in, settle to 910, page at 910.
-const desktopBurst = { workSettle: 380, workLenses: 830, lens: 260, push: 460, otherSettle: 460, open: 910 };
+const desktopBurst = { workSettle: 380, push: 460, otherSettle: 460, open: 910 };
 // Phones: same flow, lighter effects. The dive runs at × 0.8; each page cut is ~1 s.
 const LIGHT_PACE = 0.8;
-// Phones: the word settles from 160; Work's lenses at 600 for 400; every page opens at 1000.
-const lightBurst = { workSettle: 160, workLenses: 600, lens: 400, push: 0, otherSettle: 160, open: 1000 };
+// Phones: the word settles from 160; every page opens at 1000.
+const lightBurst = { workSettle: 160, push: 0, otherSettle: 160, open: 1000 };
 
 function isLight() {
   return window.matchMedia("(pointer: coarse)").matches || Math.min(window.innerWidth, window.innerHeight) < 600;
@@ -275,11 +275,10 @@ export function HeroExperience() {
       const scene = runtime.current;
       const pace = light.current ? lightBurst : desktopBurst;
       if (page === "work") {
-        // Booster cut, then the red-lens cut into the blog masthead.
+        // Booster cut, then straight to the blog.
         setBurst({ item: page, cut: 1, settle: pace.workSettle });
         if (scene) scene.goTo(scene.boosterShot, 0, null);
-        later(pace.workLenses, () => setBurst({ item: page, cut: 2, settle: 0 }));
-        later(pace.workLenses + pace.lens, () => go(page));
+        later(pace.open, () => go(page));
       } else {
         // Placeholder: a push in on desktop, a single held cut on phones.
         setBurst({ item: page, cut: 1, settle: pace.otherSettle });
@@ -453,12 +452,6 @@ export function HeroExperience() {
                 {labels[burst.item].toUpperCase()}
               </span>
             </>
-          )}
-          {burst.cut === 2 && burst.item === "work" && (
-            <span className={styles.lens}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/goggles.png" alt="" draggable={false} />
-            </span>
           )}
         </div>
       )}
