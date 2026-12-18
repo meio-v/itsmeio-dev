@@ -13,8 +13,9 @@ const DIVED = "hero51:dived";
 const labels: Record<MenuItem, string> = { work: "Work", devlog: "Devlog", games: "Games", ride: "Ride" };
 // The dive leans in on the cabinet, then plunges through the glass (decision 54: dive B).
 const timing = { zoom: 1100, flash: 950, settle: 700, reduced: 220 };
-// Page bursts (decision 55): the shot and the giant word arrive together, then the word holds
-// for a 450 ms settle in that shot, blinking off once (settle+250–317), before the cut. Times from selection.
+// Page bursts (decisions 55 and 60): the shot and the giant word arrive together, then the word holds
+// in that shot and drops out five times at 12 Hz from settle + 20 ms (50 ms off, 33⅓ ms on), back on
+// by settle + 403⅓, before the cut. Times from selection.
 // Work: twin boosters 0–380, settle to 830, red lenses for 260, page at 1090.
 // Devlog and Games: the 460 ms push in, settle to 910, page at 910.
 const desktopBurst = { workSettle: 380, workLenses: 830, lens: 260, push: 460, otherSettle: 460, open: 910 };
@@ -447,7 +448,7 @@ export function HeroExperience() {
           {burst.cut === 1 && (
             <>
               <span className={styles.burstBand} />
-              {/* The whole word, mint edge and shadows included, wipes on in place, then blinks off once in the settle. */}
+              {/* The whole word, mint edge and shadows included, wipes on in place, then drops out five times in the settle. */}
               <span className={styles.burstWord} style={{ "--settle": `${burst.settle}ms` } as CSSProperties}>
                 {labels[burst.item].toUpperCase()}
               </span>

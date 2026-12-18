@@ -265,7 +265,7 @@
   filter: drop-shadow(-1.6vw 0 0 var(--mint)) drop-shadow(1vw 0.4vw 0 var(--mint));
   animation:
     wordIn 160ms cubic-bezier(.2,.9,.2,1) both,
-    wordBlink 317ms steps(1, end) var(--settle, 380ms);
+    wordBlink 383.333ms steps(1, end) calc(var(--settle, 380ms) + 20ms);
 }
 @keyframes bandIn { from { translate: -100% 0; } }
 /* The word stays put; a clip edge wipes it on left to right just behind the band, on the same
@@ -274,11 +274,20 @@
   from { clip-path: inset(-30% calc(100% + 3vw) -30% -3vw); }
   to { clip-path: inset(-30% -3vw -30% -3vw); }
 }
-/* From the settle: on 0–250, off 250–317, then on through the cut (the second gap only).
-   Time-driven, so a dropped frame can't add a blink. */
+/* Decision 60 (C): from settle + 20 ms, five hard drop-outs of the whole word at 12 Hz, each
+   50 ms off then 33⅓ ms on, ending on; no sixth pulse. Desktop Work: off at 400–450, 483⅓–533⅓,
+   566⅔–616⅔, 650–700 and 733⅓–783⅓ ms from the first burst frame. Time-driven, so a dropped
+   frame can't add a blink. Over the flash limit (photosensitivity), recorded as a finding. */
 @keyframes wordBlink {
-  0% { opacity: 1; }
-  78.864% { opacity: 0; }
+  0% { opacity: 0; }
+  13.0435% { opacity: 1; }
+  21.7391% { opacity: 0; }
+  34.7826% { opacity: 1; }
+  43.4783% { opacity: 0; }
+  56.5217% { opacity: 1; }
+  65.2174% { opacity: 0; }
+  78.2609% { opacity: 1; }
+  86.9565% { opacity: 0; }
   100% { opacity: 1; }
 }
 
