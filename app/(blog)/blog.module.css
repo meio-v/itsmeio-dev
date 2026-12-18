@@ -269,6 +269,8 @@
 .prose blockquote { padding: 6px 14px; border-left: 3px solid var(--bar); color: var(--quiet); }
 .prose pre { padding: 12px 0; overflow-x: auto; background: var(--ink); color: #f0f3f6; font-size: 14px; line-height: 1.5; }
 .prose :is(pre, code) { font-family: ui-monospace, Menlo, Consolas, monospace; }
+/* Gutter numbers: opaque, 8.41:1 on the ink code surface (globals.css leaves them at 30% green). */
+.prose [data-rehype-pretty-code-figure] code > [data-line]::before { color: #a4aec0; }
 .prose :not(pre) > code { padding: 1px 4px; background: #eef1fb; font-size: .9em; }
 .figure { display: block; padding: 3px; border: 1px solid var(--ink); }
 .figure img { display: block; width: 100%; height: auto; }
