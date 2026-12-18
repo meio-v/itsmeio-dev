@@ -1,57 +1,60 @@
 import Link from "next/link";
 import { MDXRemote } from "next-mdx-remote/rsc";
-import { Tag } from "@/app/_components/Tag";
 import { isoDate, shortDate, type PostPreview } from "../_lib/posts";
-import { PostIcon } from "./icons";
+import { Sprite } from "./icons";
 import styles from "../blog.module.css";
 
 export const linkOut = {
   a: (props: React.ComponentProps<"a">) => <a {...props} target="_blank" rel="noopener noreferrer" />,
 };
 
-export function CardHeader({ title, date, readingTime, href }: { title: string; date: string; readingTime: string; href?: string }) {
+/** A slim cobalt section bar: English title, Japanese sublabel, optional link on the right. */
+export function Bar({ children, ja, action, as: Tag = "h1" }: { children: React.ReactNode; ja?: string; action?: React.ReactNode; as?: "h1" | "h2" }) {
   return (
-    <header className={styles.cardHeader}>
-      <PostIcon className={styles.postIcon} />
-      <h2 className={styles.cardTitle}>{href ? <Link href={href}>{title}</Link> : title}</h2>
-      <p className={styles.cardMeta}>
-        <time dateTime={isoDate(date)}>{shortDate(date)}</time>
-        <span>{readingTime}</span>
-      </p>
-    </header>
+    <Tag className={`${styles.bar} ${styles.journalBar}`}>
+      {children}
+      {ja && <span lang="ja">{ja}</span>}
+      {action}
+    </Tag>
   );
 }
 
+export function Byline({ date }: { date: string }) {
+  return (
+    <p className={styles.byline}>
+      <time dateTime={isoDate(date)}>{shortDate(date)}</time>
+      <span>for everyone</span>
+    </p>
+  );
+}
+
+export function tagList(tags: string[]) {
+  return tags.map((tag) => tag.toLowerCase()).join(", ");
+}
+
+/** One journal entry as the profile page lists it: icon, title, date, opening copy, photo and tags. */
 export function PostCard({ post }: { post: PostPreview }) {
   const href = `/posts/${post.slug}`;
   return (
-    <article className={styles.card} data-reveal-item>
-      <CardHeader title={post.title} date={post.date} readingTime={post.readingTime} href={href} />
-      <div className={styles.cardBody}>
-        <div className={post.image ? styles.leadWithImage : undefined}>
-          <div className={styles.lead}>
-            <MDXRemote source={post.lead} components={linkOut} />
-          </div>
-          {post.image && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className={styles.leadImage} src={post.image.src} alt={post.image.alt} />
-          )}
-        </div>
-        <div className={styles.cardFoot}>
-          <div className={styles.tags}>
-            {post.tags.slice(0, 4).map((tag) => (
-              <Tag key={tag}>{tag}</Tag>
-            ))}
-          </div>
-          <Link href={href} className={styles.readMore}>
-            Read post <span aria-hidden="true">▶</span>
-          </Link>
-        </div>
+    <article className={styles.entry} data-reveal-item>
+      <header className={styles.entryHead}>
+        <Sprite name="entry" className={styles.entryIcon} />
+        <h2 className={styles.entryTitle}>
+          <Link href={href}>{post.title}</Link>
+        </h2>
+        <Byline date={post.date} />
+      </header>
+      <div className={styles.entryBody}>
+        {post.image && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={post.image.src} alt={post.image.alt} />
+        )}
+        <MDXRemote source={post.lead} components={linkOut} />
+      </div>
+      <div className={styles.actions}>
+        <span className={styles.tags}>Tags: {tagList(post.tags.slice(0, 4))}</span>
+        <Link href={href}>Read the rest »</Link>
       </div>
     </article>
   );
-}
-
-export function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <h1 className={styles.sectionTitle}>{children}</h1>;
 }

@@ -2,27 +2,38 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArchiveIcon, DevlogIcon, GamesIcon, WorkIcon } from "./icons";
+import { Sprite, type SpriteName } from "./icons";
 import styles from "../blog.module.css";
 
-const links = [
-  { href: "/work", label: "Work", Icon: WorkIcon },
-  { href: "/devlog", label: "Devlog", Icon: DevlogIcon },
-  { href: "/games", label: "Games", Icon: GamesIcon },
-  { href: "/archive", label: "Archive", Icon: ArchiveIcon },
+export const sections: { href: string; label: string; ja: string; icon: SpriteName }[] = [
+  { href: "/work", label: "Work", ja: "仕事", icon: "case" },
+  { href: "/devlog", label: "Devlog", ja: "開発日誌", icon: "book" },
+  { href: "/games", label: "Games", ja: "ゲーム", icon: "pad" },
+  { href: "/archive", label: "Archive", ja: "過去ログ", icon: "folder" },
 ];
 
-export function BlogNav() {
+function useSection() {
   const pathname = usePathname();
-  const active = pathname.startsWith("/posts/") ? "/devlog" : pathname;
+  return pathname.startsWith("/posts/") ? "/devlog" : pathname;
+}
+
+export function BlogNav() {
+  const active = useSection();
   return (
-    <nav className={styles.nav} aria-label="Blog">
-      {links.map(({ href, label, Icon }) => (
+    <nav className={styles.nav} aria-label="Sections">
+      {sections.map(({ href, label, ja, icon }) => (
         <Link key={href} href={href} aria-current={active === href ? "page" : undefined}>
-          <Icon className={styles.navIcon} />
-          <span>{label}</span>
+          <Sprite name={icon} />
+          <b>{label}</b>
+          <span lang="ja">{ja}</span>
         </Link>
       ))}
     </nav>
   );
+}
+
+/** The ribbon's breadcrumb: Meio’s Site » the current section. */
+export function Ticker() {
+  const active = useSection();
+  return <span className={styles.ticker}>{sections.find((s) => s.href === active)?.label ?? "Home"}</span>;
 }

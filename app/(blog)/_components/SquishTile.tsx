@@ -34,10 +34,10 @@ export function SquishTile() {
   return (
     <button type="button" className={styles.cat} onClick={squish}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={hit ? "/cat_hit.png" : "/cat_idle.png"} width={60} height={74} alt="" />
+      <img src={hit ? "/cat_hit.png" : "/cat_idle.png"} width={28} height={hit ? 35 : 34} alt="" />
       <span>
         <span className={styles.catLabel}>Squish Cat</span>
-        {count !== null && count > 0 && <small aria-live="polite">{formatCount(count)}</small>}
+        <small aria-live="polite">{count !== null && count > 0 ? `${formatCount(count)} ${count === 1 ? "squish" : "squishes"}` : ""}</small>
       </span>
     </button>
   );
