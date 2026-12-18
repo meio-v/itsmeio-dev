@@ -13,10 +13,64 @@ const neutral = {
   acceptedInput: { throttle: 0, brake: 0 },
 } as unknown as RideLabSnapshot;
 
-type Move = { from: Shot; to: Shot; start: number; duration: number; orbit: MenuItem | null };
+type Ease = (t: number) => number;
+type Move = { from: Shot; to: Shot; start: number; duration: number; orbit: MenuItem | null; ease: Ease; ramp: number };
 export type ScreenRect = { left: number; top: number; width: number; height: number };
+/** view: the rectangle the picture is projected into. clip: the part of it that is drawn. */
+export type ScreenFrame = { view: ScreenRect; clip: ScreenRect };
 
-const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+const ease: Ease = (t) => 1 - Math.pow(1 - t, 3);
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
+// CRT tube (dive 61). Barrel warp c·(1 + a·r² + b·r⁴): a clear centre, bowed edges. The picture is
+// rendered with a margin so the warp never samples past its edge. Phones get a lighter tube.
+const tube = {
+  full: { warp: [0.03, 0.06], scan: 0.09, grade: 1, rim: 0.5 },
+  light: { warp: [0.02, 0.04], scan: 0.06, grade: 0.75, rim: 0.4 },
+} as const;
+const margin = (warp: readonly [number, number]) => 1 + 2 * warp[0] + 4 * warp[1];
+
+const crtVertex = /* glsl */ `
+void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+// Sampled linear, graded in sRGB. Scanlines sit on drawing-buffer rows, so they never scale or crawl.
+const crtFragment = /* glsl */ `
+uniform sampler2D tScene;
+uniform vec4 uView;
+uniform vec2 uUsed;
+uniform vec2 uWarp;
+uniform float uMargin;
+uniform float uScan;
+uniform float uGrade;
+uniform float uRim;
+uniform float uLine;
+vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
+void main() {
+  vec2 c = (gl_FragCoord.xy - uView.xy) / uView.zw * 2.0 - 1.0;
+  float r2 = dot(c, c);
+  vec2 w = c * (1.0 + uWarp.x * r2 + uWarp.y * r2 * r2);
+  vec2 uv = (w / uMargin) * 0.5 + 0.5;
+  vec3 src = toSrgb(texture2D(tScene, clamp(uv, 0.0, 1.0) * uUsed).rgb);
+  float l = dot(src, vec3(0.2126, 0.7152, 0.0722));
+  // Cooler mint shadows, warm peach highlights, a touch more contrast.
+  vec3 g = src + (1.0 - smoothstep(0.0, 0.5, l)) * vec3(-0.035, 0.03, 0.02);
+  g = mix(g, g * vec3(1.07, 0.96, 0.86), smoothstep(0.45, 1.0, l));
+  g = mix(vec3(l), g, 1.08);
+  g = (g - 0.5) * 1.06 + 0.5;
+  // Keep the yellow jacket yellow.
+  float yellow = smoothstep(0.18, 0.4, min(src.r, src.g) - src.b) * smoothstep(0.35, 0.6, min(src.r, src.g));
+  vec3 col = mix(src, mix(g, src, yellow), uGrade);
+  // A soft dark rim along the tube edge.
+  vec2 a = abs(w);
+  float edge = smoothstep(0.7, 1.02, max(a.x, a.y)) * 0.6 + smoothstep(0.6, 1.6, r2) * 0.4;
+  col *= 1.0 - uRim * edge;
+  col *= 1.0 - uScan * step(mod(gl_FragCoord.y, uLine), 1.0);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+// Portrait weight: 0 at 1.15:1 and wider, 1 at 0.85:1 and taller, so the framing passes square smoothly.
+const portraitWeight = (aspect: number) => smooth(THREE.MathUtils.clamp((1.15 - aspect) / 0.3, 0, 1));
 
 function lerpShot(a: Shot, b: Shot, t: number): Shot {
   return {
@@ -39,7 +93,30 @@ export class HeroRuntime {
   private move: Move | null = null;
   private orbitItem: MenuItem | null = null;
   private orbitStart = 0;
+  private orbitRamp = 0;
   private reduced = false;
+  /** CRT tube strength, 0–1. The dive sheds it at the crest of the bloom. */
+  crt = 1;
+  private target: THREE.WebGLRenderTarget | null = null;
+  private readonly post = new THREE.Scene();
+  private readonly postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly postMaterial = new THREE.ShaderMaterial({
+    vertexShader: crtVertex,
+    fragmentShader: crtFragment,
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      tScene: { value: null },
+      uView: { value: new THREE.Vector4() },
+      uUsed: { value: new THREE.Vector2(1, 1) },
+      uWarp: { value: new THREE.Vector2() },
+      uMargin: { value: 1 },
+      uScan: { value: 0 },
+      uGrade: { value: 0 },
+      uRim: { value: 0 },
+      uLine: { value: 3 },
+    },
+  });
   // Phones: a smaller orbit (the pixel ratio is capped at 1.5 everywhere).
   light = false;
   private disposed = false;
@@ -47,7 +124,7 @@ export class HeroRuntime {
   private readonly scratch = new THREE.Vector3();
   boosterShot: Shot = shots.work;
   // When set, the scene draws only into this CSS-pixel rectangle (the cabinet CRT).
-  screenRect: (() => ScreenRect | null) | null = null;
+  screenRect: (() => ScreenRect | ScreenFrame | null) | null = null;
 
   private constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -72,6 +149,7 @@ export class HeroRuntime {
     for (let i = 0; i < stage.settleFrames; i++) visual.update(neutral, 1 / 48);
     this.scene.updateMatrixWorld(true);
     this.boosterShot = this.findBoosters(stop);
+    this.post.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.postMaterial));
 
     window.addEventListener("resize", this.resize);
     this.resize();
@@ -118,17 +196,21 @@ export class HeroRuntime {
     this.reduced = reduced;
   }
 
-  /** Move the camera to a shot. duration 0 cuts. orbit starts once it lands. */
-  goTo(to: Shot, duration: number, orbitItem: MenuItem | null) {
+  /**
+   * Move the camera to a shot. duration 0 cuts. orbit starts once it lands; orbitRamp (ms) eases
+   * the orbit in from rest instead of starting it at full speed.
+   */
+  goTo(to: Shot, duration: number, orbitItem: MenuItem | null, options: { ease?: Ease; orbitRamp?: number } = {}) {
     const now = performance.now();
     if (this.reduced || duration <= 0) {
       this.current = to;
       this.move = null;
       this.orbitItem = this.reduced ? null : orbitItem;
       this.orbitStart = now;
+      this.orbitRamp = 0;
       return;
     }
-    this.move = { from: this.sample(now), to, start: now, duration, orbit: orbitItem };
+    this.move = { from: this.sample(now), to, start: now, duration, orbit: orbitItem, ease: options.ease ?? ease, ramp: options.orbitRamp ?? 0 };
     this.orbitItem = null;
   }
 
@@ -136,13 +218,33 @@ export class HeroRuntime {
     this.goTo(shots[item], duration, item);
   }
 
+  /** The item the camera is on or heading to. */
+  heading(): MenuItem | null {
+    return this.move ? this.move.orbit : this.orbitItem;
+  }
+
+  /** Land a running move now. */
+  land() {
+    if (this.move) this.arrive(performance.now());
+  }
+
+  private arrive(now: number) {
+    if (!this.move) return;
+    this.current = this.move.to;
+    this.orbitItem = this.move.orbit;
+    this.orbitRamp = this.move.ramp;
+    this.orbitStart = now;
+    this.move = null;
+  }
+
   private sample(now: number): Shot {
     if (this.move) {
       const t = Math.min(1, (now - this.move.start) / this.move.duration);
-      return lerpShot(this.move.from, this.move.to, ease(t));
+      return lerpShot(this.move.from, this.move.to, this.move.ease(t));
     }
     if (this.orbitItem) {
-      const eye = orbitEye(this.current, this.orbitItem, (now - this.orbitStart) / 1000, this.scratch.clone(), this.light ? 0.5 : 1);
+      const ramp = this.orbitRamp > 0 ? smooth(Math.min(1, (now - this.orbitStart) / this.orbitRamp)) : 1;
+      const eye = orbitEye(this.current, this.orbitItem, (now - this.orbitStart) / 1000, this.scratch.clone(), (this.light ? 0.5 : 1) * ramp);
       return { ...this.current, eye };
     }
     return this.current;
@@ -153,48 +255,110 @@ export class HeroRuntime {
     const delta = Math.min(0.1, (time - this.last) / 1000);
     this.last = time;
     const now = performance.now();
-    if (this.move && now - this.move.start >= this.move.duration) {
-      this.current = this.move.to;
-      this.orbitItem = this.move.orbit;
-      this.orbitStart = now;
-      this.move = null;
-    }
+    if (this.move && now - this.move.start >= this.move.duration) this.arrive(now);
     if (!this.reduced) this.visual.update(neutral, delta);
     const shot = this.sample(now);
 
     const width = window.innerWidth;
     const height = window.innerHeight;
-    const rect = this.screenRect?.() ?? { left: 0, top: 0, width, height };
-    this.renderer.setScissorTest(false);
-    this.renderer.clear();
-    if (rect.width < 1 || rect.height < 1) return;
-    this.renderer.setScissorTest(true);
-    const bottom = height - rect.top - rect.height;
-    this.renderer.setViewport(rect.left, bottom, rect.width, rect.height);
-    const clipLeft = Math.max(0, rect.left);
-    const clipBottom = Math.max(0, bottom);
-    this.renderer.setScissor(
-      clipLeft,
-      clipBottom,
-      Math.max(0, Math.min(width, rect.left + rect.width) - clipLeft),
-      Math.max(0, Math.min(height, bottom + rect.height) - clipBottom),
-    );
+    const viewport = { left: 0, top: 0, width, height };
+    const given = this.screenRect?.() ?? null;
+    const view = given ? ("view" in given ? given.view : given) : viewport;
+    const wanted = given && "clip" in given ? given.clip : view;
+    const clip = {
+      left: Math.max(0, wanted.left),
+      top: Math.max(0, wanted.top),
+      right: Math.min(width, wanted.left + wanted.width),
+      bottom: Math.min(height, wanted.top + wanted.height),
+    };
+    const renderer = this.renderer;
+    renderer.setRenderTarget(null);
+    renderer.setScissorTest(false);
+    renderer.clear();
+    if (view.width < 1 || view.height < 1 || clip.right - clip.left < 1 || clip.bottom - clip.top < 1) return;
 
     const camera = this.camera;
-    const aspect = rect.width / rect.height;
-    // Portrait keeps the R2 camera but widens the view so the landscape frame's
-    // height spans the screen's width, and centres the rider above the menu.
-    const portrait = aspect < 1;
-    const fov = portrait ? THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(shot.fov / 2)) / aspect)) : shot.fov;
-    const offset = portrait ? [0, shot.portraitLift ?? 0.17] : shot.offset;
-    camera.fov = fov;
+    const aspect = view.width / view.height;
+    // Landscape holds the shot's vertical field of view; portrait widens it so the landscape frame's
+    // height spans the screen's width, and centres the rider above the menu. The two blend through
+    // square, so a picture that changes shape mid-move never jumps.
+    const portrait = portraitWeight(aspect);
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(shot.fov / 2)) * THREE.MathUtils.lerp(1, 1 / aspect, portrait);
+    const offset = [
+      THREE.MathUtils.lerp(shot.offset[0], 0, portrait),
+      THREE.MathUtils.lerp(shot.offset[1], shot.portraitLift ?? 0.17, portrait),
+    ];
+    camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(tanHalf));
     camera.aspect = aspect;
     camera.position.copy(shot.eye);
     camera.lookAt(shot.target);
-    camera.setViewOffset(rect.width, rect.height, offset[0] * rect.width, offset[1] * rect.height, rect.width, rect.height);
+
+    const style = this.light ? tube.light : tube.full;
+    const amount = THREE.MathUtils.clamp(this.crt, 0, 1);
+    const scissorBottom = height - clip.bottom;
+    if (amount <= 0) {
+      camera.setViewOffset(view.width, view.height, offset[0] * view.width, offset[1] * view.height, view.width, view.height);
+      camera.updateProjectionMatrix();
+      renderer.setScissorTest(true);
+      renderer.setViewport(view.left, height - view.top - view.height, view.width, view.height);
+      renderer.setScissor(clip.left, scissorBottom, clip.right - clip.left, clip.bottom - clip.top);
+      renderer.render(this.scene, camera);
+      return;
+    }
+
+    // Tube: draw the shot with a margin into an offscreen picture, then warp and grade it into view.
+    const warp: [number, number] = [style.warp[0] * amount, style.warp[1] * amount];
+    const extra = margin(warp);
+    const ratio = renderer.getPixelRatio();
+    const target = this.ensureTarget();
+    const pictureWidth = Math.min(target.width, Math.ceil(view.width * extra * ratio));
+    const pictureHeight = Math.min(target.height, Math.ceil(view.height * extra * ratio));
+    camera.setViewOffset(
+      view.width,
+      view.height,
+      offset[0] * view.width - ((extra - 1) / 2) * view.width,
+      offset[1] * view.height - ((extra - 1) / 2) * view.height,
+      view.width * extra,
+      view.height * extra,
+    );
     camera.updateProjectionMatrix();
-    this.renderer.render(this.scene, camera);
+    target.viewport.set(0, 0, pictureWidth, pictureHeight);
+    target.scissorTest = false;
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(this.scene, camera);
+    renderer.setRenderTarget(null);
+
+    const uniforms = this.postMaterial.uniforms;
+    uniforms.tScene.value = target.texture;
+    uniforms.uView.value.set(view.left * ratio, (height - view.top - view.height) * ratio, view.width * ratio, view.height * ratio);
+    uniforms.uUsed.value.set(pictureWidth / target.width, pictureHeight / target.height);
+    uniforms.uWarp.value.set(warp[0], warp[1]);
+    uniforms.uMargin.value = extra;
+    uniforms.uScan.value = style.scan * amount;
+    uniforms.uGrade.value = style.grade * amount;
+    uniforms.uRim.value = style.rim * amount;
+    uniforms.uLine.value = Math.max(2, Math.round(2 * ratio));
+    renderer.setViewport(0, 0, width, height);
+    renderer.setScissorTest(true);
+    renderer.setScissor(clip.left, scissorBottom, clip.right - clip.left, clip.bottom - clip.top);
+    renderer.render(this.post, this.postCamera);
   };
+
+  /** Offscreen picture for the tube, big enough for the whole viewport plus the warp margin. */
+  private ensureTarget() {
+    const ratio = this.renderer.getPixelRatio();
+    const extra = margin(tube.full.warp);
+    const width = Math.ceil(window.innerWidth * ratio * extra);
+    const height = Math.ceil(window.innerHeight * ratio * extra);
+    if (!this.target) {
+      this.target = new THREE.WebGLRenderTarget(width, height, { samples: 4 });
+      this.target.texture.colorSpace = THREE.SRGBColorSpace;
+    } else if (this.target.width !== width || this.target.height !== height) {
+      this.target.setSize(width, height);
+    }
+    return this.target;
+  }
 
   private readonly resize = () => {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -210,6 +374,8 @@ export class HeroRuntime {
     this.bay.dispose();
     this.visual.dispose();
     this.scene.clear();
+    this.target?.dispose();
+    this.postMaterial.dispose();
     this.renderer.dispose();
   }
 }

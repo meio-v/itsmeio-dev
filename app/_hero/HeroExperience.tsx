@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { menuItems, shots, type MenuItem, type Page } from "./heroShots";
-import type { HeroRuntime } from "./HeroRuntime";
+import type { HeroRuntime, ScreenRect } from "./HeroRuntime";
 import { labelLayout, MENU_HEIGHT, MENU_WIDTH, prepareMenu } from "./menuPainter";
 import styles from "./hero.module.css";
 
@@ -12,7 +12,36 @@ type Phase = "checking" | "arcade" | "dive" | "menu" | "burst";
 const DIVED = "hero51:dived";
 const labels: Record<MenuItem, string> = { work: "Work", devlog: "Devlog", games: "Games", ride: "Ride" };
 // The dive leans in on the cabinet, then plunges through the glass (decision 54: dive B).
-const timing = { zoom: 1100, flash: 950, settle: 700, reduced: 220 };
+// Dive 61: one approach. The picture inside the tube converges on the viewport by the crossing (950)
+// while the bezel flies on past it; one bloom 950–1100 sheds the tube at its crest (1010); the camera
+// carries the same deceleration into Work by 1800. The menu fades in 60 ms after the bloom is gone.
+const timing = { zoom: 1100, flash: 950, crest: 1010, flashEnd: 1100, beat: 60, settle: 700, reduced: 220 };
+// The camera's share of the move: accelerating to 80% at the crossing, then a smooth coast to rest
+// (velocity matched at the crossing, ~96% by the end of the bloom).
+const CROSS = timing.flash / (timing.zoom + timing.settle);
+const CROSS_SHARE = 0.8;
+const CROSS_POWER = 2.5;
+function diveEase(u: number) {
+  if (u <= CROSS) return CROSS_SHARE * Math.pow(u / CROSS, CROSS_POWER);
+  const tau = (1 - CROSS_SHARE) / ((CROSS_SHARE * CROSS_POWER) / CROSS);
+  return CROSS_SHARE + ((1 - CROSS_SHARE) * (1 - Math.exp(-(u - CROSS) / tau))) / (1 - Math.exp(-(1 - CROSS) / tau));
+}
+const lerpRect = (a: ScreenRect, b: ScreenRect, t: number): ScreenRect => ({
+  left: a.left + (b.left - a.left) * t,
+  top: a.top + (b.top - a.top) * t,
+  width: a.width + (b.width - a.width) * t,
+  height: a.height + (b.height - a.height) * t,
+});
+function hull(a: ScreenRect, b: ScreenRect): ScreenRect {
+  const left = Math.min(a.left, b.left);
+  const top = Math.min(a.top, b.top);
+  return { left, top, width: Math.max(a.left + a.width, b.left + b.width) - left, height: Math.max(a.top + a.height, b.top + b.height) - top };
+}
+function within(a: ScreenRect, width: number, height: number): ScreenRect {
+  const left = Math.max(0, a.left);
+  const top = Math.max(0, a.top);
+  return { left, top, width: Math.max(0, Math.min(width, a.left + a.width) - left), height: Math.max(0, Math.min(height, a.top + a.height) - top) };
+}
 // Page bursts (decisions 55 and 60): the shot and the giant word arrive together, then the word holds
 // in that shot and drops out five times at 12 Hz from settle + 20 ms (50 ms off, 33⅓ ms on), back on
 // by settle + 403⅓, before the cut. Times from selection.
@@ -61,7 +90,8 @@ function zoomFrames(opening: DOMRect): Keyframe[] {
   return [
     { transformOrigin: `${centreX}px ${centreY}px`, transform: "translate3d(0, 0, 0) scale(1)", opacity: 1, easing: "cubic-bezier(.55,0,.8,.4)" },
     { transformOrigin: `${centreX}px ${centreY}px`, transform: `translate3d(${x}px, ${y}px, 0) scale(${scale})`, opacity: 1, offset: 0.85 },
-    { transformOrigin: `${centreX}px ${centreY}px`, transform: `translate3d(${x}px, ${y}px, 0) scale(${scale * 1.1})`, opacity: 0 },
+    // The bezel flies on past the viewport; it is hidden at the crest of the bloom.
+    { transformOrigin: `${centreX}px ${centreY}px`, transform: `translate3d(${x}px, ${y}px, 0) scale(${scale * 1.1})`, opacity: 1 },
   ];
 }
 
@@ -72,6 +102,11 @@ export function HeroExperience() {
   const [burst, setBurst] = useState<{ item: Page; cut: 1 | 2; settle: number } | null>(null);
   const [flash, setFlash] = useState(false);
   const [ready, setReady] = useState(false);
+  // True from a dive's first frame until the camera has come to rest on its item.
+  const [coasting, setCoasting] = useState(false);
+  const [skipped, setSkipped] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const swallowClick = useRef(false);
   const [layout, setLayout] = useState<Layout>({ scale: 1, x: 0, y: 0, portrait: false });
   const scale = layout.scale;
   const phaseRef = useRef<Phase>("checking");
@@ -195,20 +230,34 @@ export function HeroExperience() {
     focusedRef.current = item;
     setFocused(item);
     repaint(item);
-    if (phaseRef.current === "menu") runtime.current?.focus(item, reduced.current ? 0 : 120);
+    // Re-focusing the item the camera is already on (or still coasting to) leaves the camera alone.
+    if (phaseRef.current === "menu" && runtime.current?.heading() !== item) runtime.current?.focus(item, reduced.current ? 0 : 120);
   }, []);
 
+  // Shed the tube and the bezel in the same frame.
+  const cross = (bezel = true) => {
+    if (bezel && main.current) main.current.dataset.crossed = "";
+    if (runtime.current) {
+      runtime.current.crt = 0;
+      runtime.current.screenRect = null;
+    }
+  };
+
+  // Any input during the dive ends it at once: no bloom, no coast, the menu usable now.
   const finishDive = useCallback(() => {
-    if (phaseRef.current !== "dive") return;
     clearTimers();
     zoom.current?.cancel();
     zoom.current = null;
     setFlash(false);
-    if (runtime.current) {
-      runtime.current.screenRect = null;
-      runtime.current.focus(focusedRef.current, 0);
+    setCoasting(false);
+    cross();
+    if (phaseRef.current === "dive") {
+      runtime.current?.focus(focusedRef.current, 0);
+      setSkipped(true);
+      enter("menu");
+    } else {
+      runtime.current?.land();
     }
-    enter("menu");
   }, [enter]);
 
   const dive = useCallback(() => {
@@ -217,37 +266,50 @@ export function HeroExperience() {
       sessionStorage.setItem(DIVED, "1");
     } catch {}
     enter("dive");
-    buttons.current[focusedRef.current]?.focus({ preventScroll: true });
     const scene = runtime.current;
     if (reduced.current) {
       zoom.current = cabinet.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: timing.reduced, fill: "forwards" }) ?? null;
-      if (scene) {
-        scene.screenRect = null;
-        scene.focus(focusedRef.current, 0);
-      }
+      cross(false);
+      scene?.focus(focusedRef.current, 0);
       later(timing.reduced, () => {
         zoom.current = null;
         enter("menu");
       });
       return;
     }
+    setCoasting(true);
     const pace = light.current ? LIGHT_PACE : 1;
     const zoomMs = timing.zoom * pace;
+    const total = (timing.zoom + timing.settle) * pace;
+    const crossing = timing.flash * pace;
     const opening = aperture.current?.getBoundingClientRect();
     if (opening) zoom.current = cabinet.current?.animate(zoomFrames(opening), { duration: zoomMs, fill: "forwards" }) ?? null;
-    scene?.goTo(shots.inside, zoomMs, null);
-    later(timing.flash * pace, () => setFlash(true));
-    later(zoomMs, () => {
-      if (runtime.current) {
-        runtime.current.screenRect = null;
-        runtime.current.goTo(shots[focusedRef.current], timing.settle * pace, focusedRef.current);
-      }
-    });
-    later(timing.flash * pace + 260, () => setFlash(false));
-    later(zoomMs + timing.settle * pace, () => {
+    if (scene && opening) {
+      // The picture's own rectangle grows from the CRT opening to the viewport by the crossing, never
+      // smaller than the visible opening, while the bezel carries on past it. Projection and anchor
+      // follow that rectangle continuously, so nothing swaps at the crossing.
+      const from: ScreenRect = { left: opening.left, top: opening.top, width: opening.width, height: opening.height };
+      const start = performance.now();
+      scene.screenRect = () => {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        const u = Math.min(1, (performance.now() - start) / crossing);
+        const live = aperture.current?.getBoundingClientRect();
+        const clip = within(live ? { left: live.left, top: live.top, width: live.width, height: live.height } : from, width, height);
+        const view = within(hull(lerpRect(from, { left: 0, top: 0, width, height }, u * u), clip), width, height);
+        return { view, clip };
+      };
+    }
+    scene?.goTo(shots[focusedRef.current], total, focusedRef.current, { ease: diveEase, orbitRamp: 1500 });
+    later(crossing, () => setFlash(true));
+    later(timing.crest * pace, () => cross());
+    later(timing.flashEnd * pace, () => setFlash(false));
+    later(timing.flashEnd * pace + timing.beat, () => {
+      zoom.current?.cancel();
       zoom.current = null;
       enter("menu");
     });
+    later(total, () => setCoasting(false));
   }, [enter]);
 
   const go = useCallback(
@@ -262,7 +324,7 @@ export function HeroExperience() {
 
   const activate = useCallback(
     (item: MenuItem) => {
-      if (phaseRef.current === "dive") finishDive();
+      if (phaseRef.current === "dive") return;
       if (phaseRef.current === "burst" || item === "ride") return;
       const page = item;
       focusItem(page);
@@ -287,15 +349,24 @@ export function HeroExperience() {
         later(pace.open, () => go(page));
       }
     },
-    [enter, finishDive, focusItem, go],
+    [enter, focusItem, go],
   );
 
-  // Any input skips the dive or the burst, and keeps its own action.
+  // Any input skips the dive or the burst. A tap that ends the dive never lands on the menu it
+  // reveals; the blog link and visible controls keep their own action.
+  const skipping = phase === "dive" || phase === "burst" || coasting;
   useEffect(() => {
-    if (phase !== "dive" && phase !== "burst") return;
-    const skip = () => {
-      if (phaseRef.current === "dive") finishDive();
-      else if (phaseRef.current === "burst" && burst) go(burst.item);
+    if (!skipping) return;
+    const skip = (event: Event) => {
+      if (event instanceof globalThis.KeyboardEvent && event.repeat) return;
+      if (phaseRef.current === "dive") {
+        const target = event.target instanceof Element ? event.target : null;
+        if (event.type === "pointerdown" && !target?.closest("a")) swallowClick.current = true;
+        // A key that ends the dive must not also press the menu item that gets focus (Enter clicks on keypress).
+        if (event.type === "keydown" && !target?.closest("a")) event.preventDefault();
+        finishDive();
+      } else if (phaseRef.current === "burst" && burst) go(burst.item);
+      else if (coasting) finishDive();
     };
     const options = { capture: true } as const;
     window.addEventListener("keydown", skip, options);
@@ -306,7 +377,25 @@ export function HeroExperience() {
       window.removeEventListener("pointerdown", skip, options);
       window.removeEventListener("wheel", skip, options);
     };
-  }, [phase, burst, finishDive, go]);
+  }, [skipping, coasting, burst, finishDive, go]);
+
+  useEffect(() => {
+    const swallow = (event: MouseEvent) => {
+      if (!swallowClick.current) return;
+      swallowClick.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const reset = (event: PointerEvent) => {
+      if (phaseRef.current !== "dive" && event.isPrimary) swallowClick.current = false;
+    };
+    window.addEventListener("click", swallow, { capture: true });
+    window.addEventListener("pointerdown", reset, { capture: true });
+    return () => {
+      window.removeEventListener("click", swallow, { capture: true });
+      window.removeEventListener("pointerdown", reset, { capture: true });
+    };
+  }, []);
 
   // Arcade: Enter, Space, click or tap dives.
   useEffect(() => {
@@ -356,10 +445,11 @@ export function HeroExperience() {
     buttons.current[next]?.focus({ preventScroll: true });
   }
 
-  const menuLive = phase === "dive" || phase === "menu" || phase === "burst";
+  const menuLive = phase === "menu" || phase === "burst";
 
   return (
     <main
+      ref={main}
       className={styles.hero}
       data-hero-phase={phase}
       data-portrait={layout.portrait || undefined}
@@ -392,6 +482,7 @@ export function HeroExperience() {
       <div
         className={styles.menu}
         data-live={menuLive || undefined}
+        data-skipped={skipped || undefined}
         data-portrait={layout.portrait || undefined}
         style={{ transform: `translate(${layout.x}px, ${layout.y}px) scale(${scale})` }}
         onKeyDown={onMenuKey}
@@ -440,7 +531,7 @@ export function HeroExperience() {
         just read the blog →
       </a>
 
-      {flash && <div className={styles.phosphor} aria-hidden="true" />}
+      {flash && <div className={styles.phosphor} data-light={light.current || undefined} aria-hidden="true" />}
 
       {burst && (
         <div className={styles.burst} data-item={burst.item} data-cut={burst.cut} aria-hidden="true">

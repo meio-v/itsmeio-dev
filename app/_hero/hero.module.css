@@ -157,15 +157,14 @@
 .marquee { box-shadow: 0 0 2.5cqw 0.6cqw rgb(255 206 140 / 55%), 0 0 7cqw rgb(255 170 110 / 35%); }
 .aperture { overflow: hidden; }
 .aperture::before {
-  /* Glass: curvature shade, inner vignette and ~6% scanlines. */
+  /* Glass: curvature shade and inner vignette. The tube's warp, grade and scanlines are drawn
+     in the scene's own pass, so its lines stay on screen pixels while the cabinet zooms. */
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background:
-    repeating-linear-gradient(rgb(0 0 0 / 6%) 0 1px, transparent 1px 3px),
-    radial-gradient(ellipse 75% 70% at 50% 50%, transparent 58%, rgb(10 4 14 / 55%));
+  background: radial-gradient(ellipse 75% 70% at 50% 50%, transparent 62%, rgb(10 4 14 / 40%));
   box-shadow: inset 0 0 3cqw rgb(0 0 0 / 45%);
 }
 .aperture::after {
@@ -194,7 +193,11 @@
   pointer-events: none;
 }
 .hero[data-hero-phase="burst"] .menu { visibility: hidden; }
-.menu[data-live] { visibility: visible; animation: menuIn 220ms ease-out both; }
+/* Labels and coin fade in together, usable from the first visible frame. */
+.menu[data-live] { visibility: visible; animation: menuIn 180ms ease-out both; }
+.menu[data-live][data-skipped] { animation: none; }
+/* The bezel and its glass leave with the tube, at the crest of the bloom. */
+.hero[data-crossed] .cabinet { visibility: hidden; }
 @keyframes menuIn { from { opacity: 0; } }
 .menuArt { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 .menuItem {
@@ -223,22 +226,21 @@
 .bypass:hover { color: var(--mint); }
 .bypass:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
 
-/* Through the phosphors. */
+/* Through the phosphors: one warm bloom, 150 ms (× 0.8 on phones), cresting at 40%. */
 .phosphor {
   position: absolute;
   inset: 0;
   z-index: 4;
   pointer-events: none;
-  background:
-    repeating-linear-gradient(90deg, rgb(255 40 60 / 55%) 0 3px, rgb(40 255 120 / 55%) 3px 6px, rgb(60 120 255 / 55%) 6px 9px),
-    repeating-linear-gradient(transparent 0 3px, rgb(0 0 0 / 35%) 3px 4px);
-  mix-blend-mode: screen;
-  animation: phosphor 260ms ease-out both;
+  background: radial-gradient(ellipse 70% 70% at 50% 50%, #fff6e0, #ffe2bf 60%, #ffcfa6);
+  opacity: 0;
+  animation: bloom 150ms both;
 }
-@keyframes phosphor {
-  0% { opacity: 0; transform: scale(1); }
-  35% { opacity: 1; }
-  100% { opacity: 0; transform: scale(2.4); }
+.phosphor[data-light] { animation-duration: 120ms; --bloom: 0.7; }
+@keyframes bloom {
+  0% { opacity: 0; animation-timing-function: cubic-bezier(.3,.6,.6,1); }
+  40% { opacity: var(--bloom, 0.85); animation-timing-function: cubic-bezier(.4,0,.7,.6); }
+  100% { opacity: 0; }
 }
 
 /* Bursts. */
