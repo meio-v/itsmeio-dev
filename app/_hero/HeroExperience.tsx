@@ -183,6 +183,8 @@ export function HeroExperience() {
           created.screenRect = () => aperture.current?.getBoundingClientRect() ?? null;
           created.goTo(shots.arcade, 0, null);
         } else {
+          // A return visit parks straight on the menu: no tube.
+          created.crt = 0;
           created.focus(focusedRef.current, 0);
         }
         created.start();
@@ -297,7 +299,7 @@ export function HeroExperience() {
         const live = aperture.current?.getBoundingClientRect();
         const clip = within(live ? { left: live.left, top: live.top, width: live.width, height: live.height } : from, width, height);
         const view = within(hull(lerpRect(from, { left: 0, top: 0, width, height }, u * u), clip), width, height);
-        return { view, clip };
+        return { view, clip, settle: u };
       };
     }
     scene?.goTo(shots[focusedRef.current], total, focusedRef.current, { ease: diveEase, orbitRamp: 1500 });
@@ -466,6 +468,8 @@ export function HeroExperience() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img className={styles.cabinetArt} src="/mall/cabinet/cabinet-c.png" alt="" width={1024} height={1557} draggable={false} />
             <span className={styles.marquee} aria-hidden="true">RIDE WITH ME</span>
+            {/* On contact the housing drops to a low-contrast plum silhouette; the aperture stays clear. */}
+            <span className={styles.housingDim} data-light={light.current || undefined} aria-hidden="true" />
             <span className={styles.aperture} ref={aperture} aria-hidden="true">
               {!ready && <span className={styles.loading}>LOADING…</span>}
             </span>

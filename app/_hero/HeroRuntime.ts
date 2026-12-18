@@ -16,8 +16,9 @@ const neutral = {
 type Ease = (t: number) => number;
 type Move = { from: Shot; to: Shot; start: number; duration: number; orbit: MenuItem | null; ease: Ease; ramp: number };
 export type ScreenRect = { left: number; top: number; width: number; height: number };
-/** view: the rectangle the picture is projected into. clip: the part of it that is drawn. */
-export type ScreenFrame = { view: ScreenRect; clip: ScreenRect };
+/** view: the rectangle the picture is projected into. clip: the part of it that is drawn.
+ *  settle: 0–1, how far the framing has converged on the final viewport's own treatment. */
+export type ScreenFrame = { view: ScreenRect; clip: ScreenRect; settle?: number };
 
 const ease: Ease = (t) => 1 - Math.pow(1 - t, 3);
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -69,7 +70,8 @@ void main() {
 }
 `;
 
-// Portrait weight: 0 at 1.15:1 and wider, 1 at 0.85:1 and taller, so the framing passes square smoothly.
+// Portrait weight for a picture still changing shape: 0 at 1.15:1 and wider, 1 at 0.85:1 and taller,
+// so the framing passes square smoothly. A parked viewport keeps the original rule: portrait below 1:1.
 const portraitWeight = (aspect: number) => smooth(THREE.MathUtils.clamp((1.15 - aspect) / 0.3, 0, 1));
 
 function lerpShot(a: Shot, b: Shot, t: number): Shot {
@@ -282,7 +284,11 @@ export class HeroRuntime {
     // Landscape holds the shot's vertical field of view; portrait widens it so the landscape frame's
     // height spans the screen's width, and centres the rider above the menu. The two blend through
     // square, so a picture that changes shape mid-move never jumps.
-    const portrait = portraitWeight(aspect);
+    // During the dive the blend converges on the final viewport's treatment by the crossing, so a
+    // near-square window parks on exactly its original portrait or landscape composition.
+    const final = width < height ? 1 : 0;
+    const settle = given && "settle" in given ? THREE.MathUtils.clamp(given.settle ?? 1, 0, 1) : given ? 0 : 1;
+    const portrait = THREE.MathUtils.lerp(portraitWeight(aspect), final, smooth(settle));
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(shot.fov / 2)) * THREE.MathUtils.lerp(1, 1 / aspect, portrait);
     const offset = [
       THREE.MathUtils.lerp(shot.offset[0], 0, portrait),

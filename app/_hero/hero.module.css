@@ -196,6 +196,25 @@
 /* Labels and coin fade in together, usable from the first visible frame. */
 .menu[data-live] { visibility: visible; animation: menuIn 180ms ease-out both; }
 .menu[data-live][data-skipped] { animation: none; }
+/* Dive 61 r2: on contact the light falls away from the housing. Art, controls and marquee settle into a
+   low-contrast plum silhouette over ~220 ms (× 0.8 on phones) while the cabinet still moves slowly, and ride
+   B's motion offscreen that way. Masked by the art's own alpha plus the marquee panel, so the aperture stays
+   clear; the glass shade keeps a soft edge. One fall, no return, so it adds no flash. */
+.housingDim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: #2b1530;
+  -webkit-mask: url("/mall/cabinet/cabinet-c.png") 0 0 / 100% 100% no-repeat, linear-gradient(#000, #000) 50.1% 5.75% / 55.37% 7.32% no-repeat;
+  mask: url("/mall/cabinet/cabinet-c.png") 0 0 / 100% 100% no-repeat, linear-gradient(#000, #000) 50.1% 5.75% / 55.37% 7.32% no-repeat;
+}
+.marquee, .cabinetFrame::after, .cabinetArt { transition: none; }
+.hero[data-hero-phase="dive"] .housingDim { opacity: var(--dim, 0.86); transition: opacity 220ms cubic-bezier(.25,.6,.35,1); }
+.hero[data-hero-phase="dive"] .housingDim[data-light] { transition-duration: 176ms; }
+.hero[data-hero-phase="dive"] .marquee { box-shadow: none; transition: box-shadow 220ms cubic-bezier(.25,.6,.35,1); }
+.hero[data-hero-phase="dive"] .cabinetFrame::after { opacity: 0; transition: opacity 220ms cubic-bezier(.25,.6,.35,1); }
+.hero[data-hero-phase="dive"] .cabinetArt { filter: blur(0.15cqw); transition: filter 220ms ease-out; }
 /* The bezel and its glass leave with the tube, at the crest of the bloom. */
 .hero[data-crossed] .cabinet { visibility: hidden; }
 @keyframes menuIn { from { opacity: 0; } }
