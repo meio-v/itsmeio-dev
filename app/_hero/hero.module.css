@@ -263,10 +263,21 @@
   paint-order: stroke fill;
   text-shadow: 0.03em 0.05em 0 #2a112e, 0.06em 0.1em 0 #2a112e;
   filter: drop-shadow(-1.6vw 0 0 var(--mint)) drop-shadow(1vw 0.4vw 0 var(--mint));
-  animation: wordIn 160ms cubic-bezier(.2,.9,.2,1) both;
+  animation:
+    wordIn 160ms cubic-bezier(.2,.9,.2,1) both,
+    wordBlink 317ms steps(1, end) var(--settle, 380ms);
 }
 @keyframes bandIn { from { translate: -100% 0; } }
 @keyframes wordIn { from { translate: -60vw -50%; } }
+/* From the settle: on 0–100, off 100–167, on 167–250, off 250–317, then on through the cut.
+   Time-driven, so a dropped frame can't add a blink. */
+@keyframes wordBlink {
+  0% { opacity: 1; }
+  31.546% { opacity: 0; }
+  52.681% { opacity: 1; }
+  78.864% { opacity: 0; }
+  100% { opacity: 1; }
+}
 
 .burst[data-cut="2"] { background: #08140d; animation: lensCut 260ms ease-out both; }
 .lens {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { menuItems, shots, type MenuItem, type Page } from "./heroShots";
 import type { HeroRuntime } from "./HeroRuntime";
 import { labelLayout, MENU_HEIGHT, MENU_WIDTH, prepareMenu } from "./menuPainter";
@@ -12,10 +12,16 @@ type Phase = "checking" | "arcade" | "dive" | "menu" | "burst";
 const DIVED = "hero51:dived";
 const labels: Record<MenuItem, string> = { work: "Work", devlog: "Devlog", games: "Games", ride: "Ride" };
 // The dive leans in on the cabinet, then plunges through the glass (decision 54: dive B).
-const timing = { zoom: 1100, flash: 950, settle: 700, burst: 380, lens: 260, placeholder: 460, reduced: 220 };
+const timing = { zoom: 1100, flash: 950, settle: 700, reduced: 220 };
+// Page bursts (decision 55): the shot and the giant word arrive together, then the word holds
+// for a 450 ms settle in that shot, blinking off twice, before the cut. Times from selection.
+// Work: twin boosters 0–380, settle to 830, red lenses for 260, page at 1090.
+// Devlog and Games: the 460 ms push in, settle to 910, page at 910.
+const desktopBurst = { workSettle: 380, workLenses: 830, lens: 260, push: 460, otherSettle: 460, open: 910 };
 // Phones: same flow, lighter effects. The dive runs at × 0.8; each page cut is ~1 s.
 const LIGHT_PACE = 0.8;
-const lightTiming = { burst: 600, lens: 400, placeholder: 1000 };
+// Phones: the word settles from 160; Work's lenses at 600 for 400; every page opens at 1000.
+const lightBurst = { workSettle: 160, workLenses: 600, lens: 400, push: 0, otherSettle: 160, open: 1000 };
 
 function isLight() {
   return window.matchMedia("(pointer: coarse)").matches || Math.min(window.innerWidth, window.innerHeight) < 600;
@@ -62,7 +68,7 @@ export function HeroExperience() {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("checking");
   const [focused, setFocused] = useState<MenuItem>("work");
-  const [burst, setBurst] = useState<{ item: Page; cut: 1 | 2 } | null>(null);
+  const [burst, setBurst] = useState<{ item: Page; cut: 1 | 2; settle: number } | null>(null);
   const [flash, setFlash] = useState(false);
   const [ready, setReady] = useState(false);
   const [layout, setLayout] = useState<Layout>({ scale: 1, x: 0, y: 0, portrait: false });
@@ -261,23 +267,24 @@ export function HeroExperience() {
       focusItem(page);
       enter("burst");
       if (reduced.current) {
-        setBurst({ item: page, cut: 2 });
+        setBurst({ item: page, cut: 2, settle: 0 });
         later(timing.reduced, () => go(page));
         return;
       }
-      setBurst({ item: page, cut: 1 });
       const scene = runtime.current;
-      const pace = light.current ? { ...timing, ...lightTiming } : timing;
+      const pace = light.current ? lightBurst : desktopBurst;
       if (page === "work") {
         // Booster cut, then the red-lens cut into the blog masthead.
+        setBurst({ item: page, cut: 1, settle: pace.workSettle });
         if (scene) scene.goTo(scene.boosterShot, 0, null);
-        later(pace.burst, () => setBurst({ item: page, cut: 2 }));
-        later(pace.burst + pace.lens, () => go(page));
+        later(pace.workLenses, () => setBurst({ item: page, cut: 2, settle: 0 }));
+        later(pace.workLenses + pace.lens, () => go(page));
       } else {
-        // Placeholder: a zoom on desktop, a single held cut on phones.
+        // Placeholder: a push in on desktop, a single held cut on phones.
+        setBurst({ item: page, cut: 1, settle: pace.otherSettle });
         const shot = shots[page];
-        scene?.goTo({ ...shot, fov: shot.fov * 0.55 }, light.current ? 0 : pace.placeholder, null);
-        later(pace.placeholder, () => go(page));
+        scene?.goTo({ ...shot, fov: shot.fov * 0.55 }, pace.push, null);
+        later(pace.open, () => go(page));
       }
     },
     [enter, finishDive, focusItem, go],
@@ -320,6 +327,26 @@ export function HeroExperience() {
       buttons.current[focusedRef.current]?.focus({ preventScroll: true });
     }
   }, [phase]);
+
+  // A click that skips the dive can leave focus on the page itself. The keys still drive the menu.
+  useEffect(() => {
+    if (phase !== "menu") return;
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+      if (step) {
+        event.preventDefault();
+        const next = menuItems[(menuItems.indexOf(focusedRef.current) + step + menuItems.length) % menuItems.length];
+        buttons.current[next]?.focus({ preventScroll: true });
+      } else if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        buttons.current[focusedRef.current]?.focus({ preventScroll: true });
+        activate(focusedRef.current);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [phase, activate]);
 
   function onMenuKey(event: KeyboardEvent<HTMLDivElement>) {
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -420,7 +447,10 @@ export function HeroExperience() {
           {burst.cut === 1 && (
             <>
               <span className={styles.burstBand} />
-              <span className={styles.burstWord}>{labels[burst.item].toUpperCase()}</span>
+              {/* The whole word, mint edge and shadows included, blinks off twice from the settle. */}
+              <span className={styles.burstWord} style={{ "--settle": `${burst.settle}ms` } as CSSProperties}>
+                {labels[burst.item].toUpperCase()}
+              </span>
             </>
           )}
           {burst.cut === 2 && burst.item === "work" && (
