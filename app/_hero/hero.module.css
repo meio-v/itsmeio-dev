@@ -274,12 +274,10 @@
   from { clip-path: inset(-30% calc(100% + 3vw) -30% -3vw); }
   to { clip-path: inset(-30% -3vw -30% -3vw); }
 }
-/* From the settle: on 0–100, off 100–167, on 167–250, off 250–317, then on through the cut.
+/* From the settle: on 0–250, off 250–317, then on through the cut (the second gap only).
    Time-driven, so a dropped frame can't add a blink. */
 @keyframes wordBlink {
   0% { opacity: 1; }
-  31.546% { opacity: 0; }
-  52.681% { opacity: 1; }
   78.864% { opacity: 0; }
   100% { opacity: 1; }
 }
