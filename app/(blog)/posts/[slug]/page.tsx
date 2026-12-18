@@ -33,6 +33,9 @@ const components = {
           sizes={photo ? "(max-width: 670px) calc(100vw - 30px), 640px" : undefined}
           width={photo?.width}
           height={photo?.height}
+          // Fixed ratio: the 640/1280 copies round their heights, so the
+          // loaded image would otherwise nudge the page by a pixel.
+          style={photo ? { aspectRatio: `${photo.width} / ${photo.height}` } : undefined}
           alt={alt ?? ""}
         />
         {alt && <span className={styles.caption}>{alt}</span>}
