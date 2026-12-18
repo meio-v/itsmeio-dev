@@ -85,6 +85,89 @@
 .insertSprite { width: calc(135 * var(--u)); height: calc(20 * var(--u)); margin-top: calc(1 * var(--u)); background-position: calc(-90 * var(--u)) calc(-492 * var(--u)); }
 @keyframes blink { 50% { opacity: 0.25; } }
 
+/* Spinning coin (&coin=spin): a pixel flip at 10 fps, one turn per 1.2 s, rim darker edge-on. */
+.menuCoin {
+  position: absolute;
+  background: url("/mall/cabinet/controls.png") no-repeat 0 -1968px / 1436px 2600px;
+  image-rendering: pixelated;
+  animation: coinHalf 300ms steps(1, end), coinSpin 1200ms steps(1, end) 300ms infinite;
+}
+.hero[data-coin="spin"] .coinSprite { animation: coinSpin 1200ms steps(1, end) infinite; }
+@keyframes coinSpin {
+  0%, 50% { scale: 1 1; filter: none; }
+  8.33%, 41.67%, 58.33%, 91.67% { scale: 0.87 1; filter: none; }
+  16.67%, 33.33%, 66.67%, 83.33% { scale: 0.5 1; filter: brightness(0.85); }
+  25%, 75% { scale: 0.14 1; filter: brightness(0.6); }
+}
+@keyframes coinHalf {
+  0% { scale: 0.5 1; filter: brightness(0.85); }
+  33.33% { scale: 0.14 1; filter: brightness(0.6); }
+  66.67% { scale: 0.5 1; filter: brightness(0.85); }
+  100% { scale: 1 1; }
+}
+
+/* Cabinet depth (&cabinet=depth): staging only, the art is untouched. */
+.hero[data-depth] .cabinet { perspective: 1400px; }
+.hero[data-depth] .cabinet::before {
+  /* Floor band with a faint horizon and the CRT's warm spill. */
+  content: "";
+  position: absolute;
+  inset: 62% 0 0 0;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 34% 40% at 50% 8%, rgb(255 168 96 / 22%), transparent 70%),
+    linear-gradient(rgb(255 214 170 / 14%) 0 1px, rgb(40 18 44 / 70%) 1px, #120914 90%);
+}
+.hero[data-depth] .cabinet::after {
+  /* Sunset glow from the CRT onto the wall behind. */
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse 30% 26% at 50% 36%, rgb(255 150 110 / 20%), transparent 72%);
+}
+.hero[data-depth] .cabinetFrame { animation: sway 8s ease-in-out infinite; transform-style: preserve-3d; }
+.hero[data-depth] .cabinetFrame::before {
+  /* Contact shadow under the feet. */
+  content: "";
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: -2.5%;
+  height: 6%;
+  z-index: -1;
+  background: radial-gradient(ellipse 50% 50%, rgb(0 0 0 / 55%), transparent 72%);
+}
+.hero[data-depth] .marquee { box-shadow: 0 0 6cqw rgb(255 198 118 / 35%); }
+.hero[data-depth] .aperture { overflow: hidden; }
+.hero[data-depth] .aperture::before {
+  /* Glass: curvature shade, inner vignette and ~6% scanlines. */
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(rgb(0 0 0 / 6%) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse 75% 70% at 50% 50%, transparent 58%, rgb(10 4 14 / 55%));
+  box-shadow: inset 0 0 3cqw rgb(0 0 0 / 45%);
+}
+.hero[data-depth] .aperture::after {
+  /* One soft reflection streak. */
+  content: "";
+  position: absolute;
+  inset: -20% 52% 30% 8%;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 9%) 48%, transparent 66%);
+}
+@keyframes sway {
+  0%, 100% { transform: rotateY(-2.4deg) rotateX(0.8deg); }
+  50% { transform: rotateY(2.4deg) rotateX(-0.6deg); }
+}
+/* Take C's push-in: INSERT COIN blinks once as the coin goes in. */
+.insertCoin[data-pushing] { animation: blinkOnce 400ms steps(1) forwards; pointer-events: none; }
+@keyframes blinkOnce { 0% { opacity: 1; } 35% { opacity: 0.2; } 70% { opacity: 1; } }
+
 /* R2 menu layer, authored at 1600×900 and scaled to fit. */
 .menu {
   position: absolute;
@@ -173,6 +256,58 @@
 @keyframes bandIn { from { translate: -100% 0; } }
 @keyframes wordIn { from { translate: -60vw -50%; } }
 
+/* Title card before the cut (&burst=b|c). The word never blinks or changes colour:
+   it stutters with motion only, stepped at 12 fps, so brightness changes only on entry and exit. */
+.card { position: absolute; inset: 0; display: grid; place-items: center; background: #3e0c38; }
+.cardWord {
+  position: relative;
+  color: var(--cream);
+  font: italic 800 min(19vw, 36vh) / 1 "Bricolage Grotesque", sans-serif;
+  letter-spacing: -0.02em;
+  -webkit-text-stroke: 0.03em #2a112e;
+  paint-order: stroke fill;
+  text-shadow: -6px 0 0 var(--mint), 6px 0 0 #b04aa0;
+  animation: cardPop 250ms steps(1, end) both, cardJitter 1000ms steps(1, end) infinite;
+}
+.cardWord::before,
+.cardWord::after {
+  content: attr(data-word);
+  position: absolute;
+  inset: 0;
+  background: #3e0c38;
+  animation: tearA 1000ms steps(1, end) infinite;
+}
+.cardWord::before { clip-path: inset(22% -40px 64% -40px); }
+.cardWord::after { clip-path: inset(61% -40px 27% -40px); animation-name: tearB; }
+@keyframes cardPop { 0% { scale: 1; } 33% { scale: 1.06; } 66%, 100% { scale: 1.02; } }
+@keyframes cardJitter {
+  0% { translate: 0 0; text-shadow: -6px 0 0 var(--mint), 6px 0 0 #b04aa0; }
+  8.33% { translate: 5px -3px; text-shadow: -10px 0 0 var(--mint), 4px 0 0 #b04aa0; }
+  16.67% { translate: -4px 2px; text-shadow: -3px 0 0 var(--mint), 9px 0 0 #b04aa0; }
+  25% { translate: 7px 1px; text-shadow: -12px 0 0 var(--mint), 5px 0 0 #b04aa0; }
+  33.33% { translate: -2px -4px; text-shadow: -5px 0 0 var(--mint), 11px 0 0 #b04aa0; }
+  41.67% { translate: 3px 4px; text-shadow: -9px 0 0 var(--mint), 3px 0 0 #b04aa0; }
+  50% { translate: -8px 0; text-shadow: -4px 0 0 var(--mint), 8px 0 0 #b04aa0; }
+  58.33% { translate: 2px -2px; text-shadow: -11px 0 0 var(--mint), 6px 0 0 #b04aa0; }
+  66.67% { translate: -5px 3px; text-shadow: -6px 0 0 var(--mint), 10px 0 0 #b04aa0; }
+  75% { translate: 6px -1px; text-shadow: -8px 0 0 var(--mint), 4px 0 0 #b04aa0; }
+  83.33% { translate: -3px -3px; text-shadow: -3px 0 0 var(--mint), 7px 0 0 #b04aa0; }
+  91.67% { translate: 4px 2px; text-shadow: -10px 0 0 var(--mint), 5px 0 0 #b04aa0; }
+}
+@keyframes tearA {
+  0%, 25%, 50%, 83.33% { translate: 0 0; }
+  8.33% { translate: 24px 0; }
+  33.33% { translate: -16px 0; }
+  58.33% { translate: 30px 0; }
+  91.67% { translate: -12px 0; }
+}
+@keyframes tearB {
+  0%, 33.33%, 66.67% { translate: 0 0; }
+  16.67% { translate: -22px 0; }
+  41.67% { translate: 14px 0; }
+  75% { translate: -28px 0; }
+}
+
 .burst[data-cut="2"] { background: #08140d; animation: lensCut 260ms ease-out both; }
 .lens {
   position: absolute;
@@ -208,7 +343,8 @@
 .visuallyHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
-  .insertCoin { animation: none; }
+  .insertCoin, .menuCoin, .hero[data-coin="spin"] .coinSprite, .hero[data-depth] .cabinetFrame { animation: none; }
+  .cardWord::before, .cardWord::after { display: none; }
   .menu[data-live] { animation: none; }
   .burst, .burst * { animation: none !important; }
   .burst[data-cut="2"] { background: rgb(8 20 13 / 85%); }

@@ -109,14 +109,14 @@ export async function prepareMenu(coin: HTMLImageElement) {
   const { soon } = labelLayout;
   const soonLayer = bake(mask("(COMING SOON)", soon.width, soon.height, 1, 0.32, 4), soon.width + 30, soon.height, cream);
 
-  return (ctx: CanvasRenderingContext2D, focused: MenuItem | null) => {
+  return (ctx: CanvasRenderingContext2D, focused: MenuItem | null, withCoin = true) => {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, MENU_WIDTH, MENU_HEIGHT);
     labels.forEach((label, i) => {
       ctx.drawImage(menuItems[i] === focused ? label.focus : label.idle, labelLayout.x - pad, labelLayout.ys[i] - pad);
     });
     ctx.drawImage(soonLayer, soon.x - pad, soon.y - pad);
-    if (focused) {
+    if (focused && withCoin) {
       const y = labelLayout.ys[menuItems.indexOf(focused)] - 4;
       ctx.drawImage(coin, 0, 492, 22, 22, labelLayout.coin.x, y, labelLayout.coin.size, labelLayout.coin.size);
     }

@@ -15,6 +15,43 @@ const timing = { zoom: 650, flash: 520, settle: 450, burst: 380, lens: 260, plac
 // Phones: same flow, lighter effects, and each page burst is a ~1 s cut.
 const lightTiming = { burst: 600, lens: 400, placeholder: 1000 };
 
+// Dive pacing review: `?dive=a|b|c` picks a take. No flag is take A, the live site.
+type Take = "a" | "b" | "c";
+type DivePace = { push: number; zoom: number; flash: number; settle: number };
+const takes: Record<Take, DivePace> = {
+  a: { push: 0, zoom: timing.zoom, flash: timing.flash, settle: timing.settle },
+  b: { push: 0, zoom: 1100, flash: 950, settle: 700 },
+  c: { push: 400, zoom: 1300, flash: 1150, settle: 900 },
+};
+const PUSH_SCALE = 1.12;
+
+function divePace(take: Take, light: boolean): DivePace {
+  const pace = takes[take];
+  if (take === "a" || !light) return pace;
+  return { push: pace.push * 0.8, zoom: pace.zoom * 0.8, flash: pace.flash * 0.8, settle: pace.settle * 0.8 };
+}
+
+// Title card before a page burst (`&burst=b|c`); take A has none.
+const cards: Record<Take, number> = { a: 0, b: 450, c: 750 };
+
+type Compare = { dive: Take; burst: Take; coin: boolean; depth: boolean; any: boolean };
+const asTake = (flag: string | null): Take | null => (flag === "a" || flag === "b" || flag === "c" ? flag : null);
+
+function readCompare(): Compare {
+  const params = new URLSearchParams(window.location.search);
+  const dive = asTake(params.get("dive"));
+  const burst = asTake(params.get("burst"));
+  const coin = params.get("coin");
+  const cabinet = params.get("cabinet");
+  return {
+    dive: dive ?? "a",
+    burst: burst ?? "a",
+    coin: coin === "spin",
+    depth: cabinet === "depth",
+    any: dive !== null || burst !== null || coin !== null || cabinet !== null || params.has("replay"),
+  };
+}
+
 function isLight() {
   return window.matchMedia("(pointer: coarse)").matches || Math.min(window.innerWidth, window.innerHeight) < 600;
 }
@@ -43,14 +80,22 @@ function hasWebGL2() {
   }
 }
 
-function zoomFrames(opening: DOMRect): Keyframe[] {
+function pushFrames(opening: DOMRect): Keyframe[] {
+  const origin = `${opening.left + opening.width / 2}px ${opening.top + opening.height / 2}px`;
+  return [
+    { transformOrigin: origin, transform: "translate3d(0, 0, 0) scale(1)" },
+    { transformOrigin: origin, transform: `translate3d(0, 0, 0) scale(${PUSH_SCALE})` },
+  ];
+}
+
+function zoomFrames(opening: DOMRect, from = 1): Keyframe[] {
   const scale = 1.15 * Math.max(innerWidth / opening.width, innerHeight / opening.height);
   const centreX = opening.left + opening.width / 2;
   const centreY = opening.top + opening.height / 2;
   const x = innerWidth / 2 - centreX;
   const y = innerHeight / 2 - centreY;
   return [
-    { transformOrigin: `${centreX}px ${centreY}px`, transform: "translate3d(0, 0, 0) scale(1)", opacity: 1, easing: "cubic-bezier(.55,0,.8,.4)" },
+    { transformOrigin: `${centreX}px ${centreY}px`, transform: `translate3d(0, 0, 0) scale(${from})`, opacity: 1, easing: "cubic-bezier(.55,0,.8,.4)" },
     { transformOrigin: `${centreX}px ${centreY}px`, transform: `translate3d(${x}px, ${y}px, 0) scale(${scale})`, opacity: 1, offset: 0.85 },
     { transformOrigin: `${centreX}px ${centreY}px`, transform: `translate3d(${x}px, ${y}px, 0) scale(${scale * 1.1})`, opacity: 0 },
   ];
@@ -60,8 +105,9 @@ export function HeroExperience() {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("checking");
   const [focused, setFocused] = useState<MenuItem>("work");
-  const [burst, setBurst] = useState<{ item: Page; cut: 1 | 2 } | null>(null);
+  const [burst, setBurst] = useState<{ item: Page; cut: 0 | 1 | 2 } | null>(null);
   const [flash, setFlash] = useState(false);
+  const [pushing, setPushing] = useState(false);
   const [ready, setReady] = useState(false);
   const [layout, setLayout] = useState<Layout>({ scale: 1, x: 0, y: 0, portrait: false });
   const scale = layout.scale;
@@ -69,13 +115,15 @@ export function HeroExperience() {
   const focusedRef = useRef<MenuItem>("work");
   const reduced = useRef(false);
   const light = useRef(false);
+  const compare = useRef<Compare>({ dive: "a", burst: "a", coin: false, depth: false, any: false });
+  const [look, setLook] = useState({ coin: false, depth: false });
   const runtime = useRef<HeroRuntime | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const menuCanvas = useRef<HTMLCanvasElement>(null);
   const cabinet = useRef<HTMLDivElement>(null);
   const aperture = useRef<HTMLSpanElement>(null);
   const buttons = useRef<Record<MenuItem, HTMLButtonElement | null>>({ work: null, devlog: null, games: null, ride: null });
-  const paint = useRef<((ctx: CanvasRenderingContext2D, item: MenuItem | null) => void) | null>(null);
+  const paint = useRef<((ctx: CanvasRenderingContext2D, item: MenuItem | null, withCoin?: boolean) => void) | null>(null);
   const timers = useRef<number[]>([]);
   const zoom = useRef<Animation | null>(null);
   const navigated = useRef(false);
@@ -101,8 +149,12 @@ export function HeroExperience() {
     }
     reduced.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     light.current = isLight();
+    compare.current = readCompare();
+    setLook({ coin: compare.current.coin, depth: compare.current.depth });
     let dived = false;
     try {
+      // Review links replay the arcade and the dive on every load.
+      if (compare.current.any) sessionStorage.removeItem(DIVED);
       dived = sessionStorage.getItem(DIVED) === "1";
     } catch {}
     enter(dived ? "menu" : "arcade");
@@ -169,7 +221,7 @@ export function HeroExperience() {
       if (cancelled) return;
       paint.current = painter;
       const ctx = menuCanvas.current?.getContext("2d");
-      if (ctx) painter(ctx, focusedRef.current);
+      if (ctx) painter(ctx, focusedRef.current, !compare.current.coin);
     });
     return () => {
       cancelled = true;
@@ -178,7 +230,7 @@ export function HeroExperience() {
 
   const repaint = (item: MenuItem) => {
     const ctx = menuCanvas.current?.getContext("2d");
-    if (ctx && paint.current) paint.current(ctx, item);
+    if (ctx && paint.current) paint.current(ctx, item, !compare.current.coin);
   };
 
   const focusItem = useCallback((item: MenuItem) => {
@@ -195,6 +247,7 @@ export function HeroExperience() {
     zoom.current?.cancel();
     zoom.current = null;
     setFlash(false);
+    setPushing(false);
     if (runtime.current) {
       runtime.current.screenRect = null;
       runtime.current.focus(focusedRef.current, 0);
@@ -222,18 +275,35 @@ export function HeroExperience() {
       });
       return;
     }
+    const pace = divePace(compare.current.dive, light.current);
     const opening = aperture.current?.getBoundingClientRect();
-    if (opening) zoom.current = cabinet.current?.animate(zoomFrames(opening), { duration: timing.zoom, fill: "forwards" }) ?? null;
-    scene?.goTo(shots.inside, timing.zoom, null);
-    later(timing.flash, () => setFlash(true));
-    later(timing.zoom, () => {
+    const push = opening ? pace.push : 0;
+    const plunge = () => {
+      setPushing(false);
+      zoom.current?.cancel();
+      zoom.current = opening
+        ? (cabinet.current?.animate(zoomFrames(opening, push ? PUSH_SCALE : 1), { duration: pace.zoom, fill: "forwards" }) ?? null)
+        : null;
+      scene?.goTo(shots.inside, pace.zoom, null);
+    };
+    if (opening && push) {
+      // Take C: a beat on the cabinet before the plunge.
+      setPushing(true);
+      zoom.current =
+        cabinet.current?.animate(pushFrames(opening), { duration: push, easing: "cubic-bezier(.2,.7,.3,1)", fill: "forwards" }) ?? null;
+      later(push, plunge);
+    } else {
+      plunge();
+    }
+    later(push + pace.flash, () => setFlash(true));
+    later(push + pace.zoom, () => {
       if (runtime.current) {
         runtime.current.screenRect = null;
-        runtime.current.goTo(shots[focusedRef.current], timing.settle, focusedRef.current);
+        runtime.current.goTo(shots[focusedRef.current], pace.settle, focusedRef.current);
       }
     });
-    later(timing.flash + 260, () => setFlash(false));
-    later(timing.zoom + timing.settle, () => {
+    later(push + pace.flash + 260, () => setFlash(false));
+    later(push + pace.zoom + pace.settle, () => {
       zoom.current = null;
       enter("menu");
     });
@@ -256,24 +326,34 @@ export function HeroExperience() {
       const page = item;
       focusItem(page);
       enter("burst");
+      const card = cards[compare.current.burst] * (light.current ? 0.8 : 1);
       if (reduced.current) {
-        setBurst({ item: page, cut: 2 });
+        // A static title card, or the plain cut, then the page.
+        setBurst({ item: page, cut: card ? 0 : 2 });
         later(timing.reduced, () => go(page));
         return;
       }
-      setBurst({ item: page, cut: 1 });
-      const scene = runtime.current;
-      const pace = light.current ? { ...timing, ...lightTiming } : timing;
-      if (page === "work") {
-        // Booster cut, then the red-lens cut into the blog masthead.
-        if (scene) scene.goTo(scene.boosterShot, 0, null);
-        later(pace.burst, () => setBurst({ item: page, cut: 2 }));
-        later(pace.burst + pace.lens, () => go(page));
+      const cut = () => {
+        setBurst({ item: page, cut: 1 });
+        const scene = runtime.current;
+        const pace = light.current ? { ...timing, ...lightTiming } : timing;
+        if (page === "work") {
+          // Booster cut, then the red-lens cut into the blog masthead.
+          if (scene) scene.goTo(scene.boosterShot, 0, null);
+          later(pace.burst, () => setBurst({ item: page, cut: 2 }));
+          later(pace.burst + pace.lens, () => go(page));
+        } else {
+          // Placeholder: a zoom on desktop, a single held cut on phones.
+          const shot = shots[page];
+          scene?.goTo({ ...shot, fov: shot.fov * 0.55 }, light.current ? 0 : pace.placeholder, null);
+          later(pace.placeholder, () => go(page));
+        }
+      };
+      if (card) {
+        setBurst({ item: page, cut: 0 });
+        later(card, cut);
       } else {
-        // Placeholder: a zoom on desktop, a single held cut on phones.
-        const shot = shots[page];
-        scene?.goTo({ ...shot, fov: shot.fov * 0.55 }, light.current ? 0 : pace.placeholder, null);
-        later(pace.placeholder, () => go(page));
+        cut();
       }
     },
     [enter, finishDive, focusItem, go],
@@ -332,6 +412,8 @@ export function HeroExperience() {
       className={styles.hero}
       data-hero-phase={phase}
       data-portrait={layout.portrait || undefined}
+      data-coin={look.coin ? "spin" : undefined}
+      data-depth={look.depth || undefined}
       data-hero-ready={ready || undefined}
       onClick={(event) => {
         if (phase === "arcade" && !(event.target as HTMLElement).closest("a")) dive();
@@ -348,8 +430,14 @@ export function HeroExperience() {
             <span className={styles.aperture} ref={aperture} aria-hidden="true">
               {!ready && <span className={styles.loading}>LOADING…</span>}
             </span>
-            {phase === "arcade" && (
-              <button type="button" className={styles.insertCoin} aria-label="Insert coin: enter the arcade">
+            {(phase === "arcade" || pushing) && (
+              <button
+                type="button"
+                className={styles.insertCoin}
+                data-pushing={pushing || undefined}
+                tabIndex={pushing ? -1 : undefined}
+                aria-label="Insert coin: enter the arcade"
+              >
                 <span className={styles.coinSprite} aria-hidden="true" />
                 <span className={styles.insertSprite} aria-hidden="true" />
               </button>
@@ -369,6 +457,15 @@ export function HeroExperience() {
         aria-hidden={!menuLive}
       >
         <canvas ref={menuCanvas} width={MENU_WIDTH} height={MENU_HEIGHT} className={styles.menuArt} aria-hidden="true" />
+        {look.coin && (
+          // Remounts on each focus so the coin does its arrival half-spin.
+          <span
+            key={focused}
+            className={styles.menuCoin}
+            aria-hidden="true"
+            style={{ left: labelLayout.coin.x, top: labelLayout.ys[menuItems.indexOf(focused)] - 4, width: labelLayout.coin.size, height: labelLayout.coin.size }}
+          />
+        )}
         {menuItems.map((item, i) => (
           <button
             key={item}
@@ -406,6 +503,13 @@ export function HeroExperience() {
 
       {burst && (
         <div className={styles.burst} data-item={burst.item} data-cut={burst.cut} aria-hidden="true">
+          {burst.cut === 0 && (
+            <span className={styles.card}>
+              <span className={styles.cardWord} data-word={labels[burst.item].toUpperCase()}>
+                {labels[burst.item].toUpperCase()}
+              </span>
+            </span>
+          )}
           {burst.cut === 1 && (
             <>
               <span className={styles.burstBand} />
