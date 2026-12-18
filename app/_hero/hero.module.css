@@ -106,39 +106,52 @@
   100% { scale: 1 1; }
 }
 
-/* Cabinet depth (&cabinet=depth): staging only, the art is untouched. */
-.hero[data-depth] .cabinet { perspective: 1400px; }
-.hero[data-depth] .cabinet::before {
-  /* Floor band with a faint horizon and the CRT's warm spill. */
-  content: "";
-  position: absolute;
-  inset: 62% 0 0 0;
-  z-index: -1;
+/* Cabinet depth (&cabinet=depth): staging only, the art is untouched.
+   Glow and floor sit on the page background, behind the scene canvas, so they never tint the CRT. */
+.hero[data-depth] {
+  /* The cabinet's on-screen height and width, matching .cabinetFrame. */
+  --cab-h: min(92vh, calc(96vw * 1557 / 1024));
+  --cab-w: calc(var(--cab-h) * 1024 / 1557);
+  --horizon: calc(50% + var(--cab-h) * 0.28);
   background:
-    radial-gradient(ellipse 34% 40% at 50% 8%, rgb(255 168 96 / 22%), transparent 70%),
-    linear-gradient(rgb(255 214 170 / 14%) 0 1px, rgb(40 18 44 / 70%) 1px, #120914 90%);
+    /* CRT spill on the wall, gone within about one cabinet width. */
+    radial-gradient(calc(var(--cab-w) * 1.05) calc(var(--cab-w) * 0.9) at 50% calc(50% - var(--cab-h) * 0.14),
+      rgb(255 182 136 / 55%), rgb(255 150 112 / 24%) 45%, transparent 100%),
+    /* CRT spill pooled on the floor in front of the cabinet. */
+    radial-gradient(calc(var(--cab-w) * 1.1) calc(var(--cab-h) * 0.17) at 50% calc(50% + var(--cab-h) * 0.47),
+      rgb(255 172 124 / 45%), rgb(255 150 112 / 16%) 55%, transparent 100%),
+    /* Floor: a lighter warm value, meeting the wall in a soft seam. */
+    linear-gradient(transparent calc(var(--horizon) - var(--cab-h) * 0.03), #4a2a3a calc(var(--horizon) + var(--cab-h) * 0.04), #33192b 100%),
+    linear-gradient(#2a1630, #1a0d1d 70%, #120914);
 }
-.hero[data-depth] .cabinet::after {
-  /* Sunset glow from the CRT onto the wall behind. */
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: radial-gradient(ellipse 30% 26% at 50% 36%, rgb(255 150 110 / 20%), transparent 72%);
-}
+.hero[data-depth] .cabinet { perspective: 1400px; }
 .hero[data-depth] .cabinetFrame { animation: sway 8s ease-in-out infinite; transform-style: preserve-3d; }
 .hero[data-depth] .cabinetFrame::before {
-  /* Contact shadow under the feet. */
+  /* Contact shadow: a dark, tight core under the feet inside a wider soft one. */
   content: "";
   position: absolute;
-  left: 4%;
-  right: 4%;
-  bottom: -2.5%;
-  height: 6%;
+  left: -6%;
+  right: -6%;
+  bottom: -4%;
+  height: 9%;
   z-index: -1;
-  background: radial-gradient(ellipse 50% 50%, rgb(0 0 0 / 55%), transparent 72%);
+  background:
+    radial-gradient(42% 20% at 50% 50%, rgb(8 2 10 / 92%), rgb(8 2 10 / 60%) 60%, transparent 100%),
+    radial-gradient(50% 50% at 50% 50%, rgb(8 2 10 / 55%), transparent 100%);
 }
-.hero[data-depth] .marquee { box-shadow: 0 0 6cqw rgb(255 198 118 / 35%); }
+.hero[data-depth] .cabinetFrame::after {
+  /* Marquee backlight: a halo behind the art that spills over the cabinet top. */
+  content: "";
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: -7%;
+  height: 22%;
+  z-index: -1;
+  background: radial-gradient(50% 50% at 50% 52%, rgb(255 206 140 / 85%), rgb(255 170 110 / 35%) 55%, transparent 100%);
+  filter: blur(1.5cqw);
+}
+.hero[data-depth] .marquee { box-shadow: 0 0 2.5cqw 0.6cqw rgb(255 206 140 / 55%), 0 0 7cqw rgb(255 170 110 / 35%); }
 .hero[data-depth] .aperture { overflow: hidden; }
 .hero[data-depth] .aperture::before {
   /* Glass: curvature shade, inner vignette and ~6% scanlines. */
