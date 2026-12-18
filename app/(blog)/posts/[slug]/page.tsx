@@ -4,6 +4,7 @@ import { MDXRemote } from "next-mdx-remote/rsc";
 import rehypePrettyCode from "rehype-pretty-code";
 import { getAllPosts, getPostBySlug } from "@/lib/posts";
 import { Bar, Byline, linkOut, tagList } from "../../_components/PostCard";
+import { photoFor } from "../../_lib/photos";
 import { Sprite } from "../../_components/icons";
 import styles from "../../blog.module.css";
 
@@ -20,13 +21,17 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 const components = {
   ...linkOut,
-  img: ({ src, alt }: React.ComponentProps<"img">) => (
-    <span className={styles.figure}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={typeof src === "string" ? src : undefined} alt={alt ?? ""} />
-      {alt && <span className={styles.caption}>{alt}</span>}
-    </span>
-  ),
+  img: ({ src, alt }: React.ComponentProps<"img">) => {
+    const url = typeof src === "string" ? src : undefined;
+    const photo = photoFor(url);
+    return (
+      <span className={styles.figure}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={url} width={photo?.width} height={photo?.height} alt={alt ?? ""} />
+        {alt && <span className={styles.caption}>{alt}</span>}
+      </span>
+    );
+  },
 };
 
 export default async function PostPage({ params }: { params: Promise<{ slug: string }> }) {

@@ -289,7 +289,7 @@
 /* Phones: photo, bio and cat in a row, then greeting, links, journal, Currently, arcade. */
 @media (max-width: 670px) {
   .page { padding: 0; }
-  .sheet { width: 100%; border: 0; }
+  .sheet { width: 100%; min-height: 100vh; border: 0; }
   .cover { height: 27cqw; }
   .spine { width: 5%; border-width: 1px; font-size: 2.55cqw; letter-spacing: .08em; }
   .url { bottom: 12%; left: 8%; font-size: 2.7cqw; }
@@ -303,7 +303,8 @@
   .content { grid-template-columns: 86px 1fr auto; column-gap: 8px; padding: 8px; }
   .main, .rail, .profile, .profileCopy { display: contents; }
   .profileHead { display: none; }
-  .portrait { grid-area: 1 / 1 / 3 / 2; width: 86px; height: 86px; margin: 0; }
+  /* Sits on the row's bottom edge, so the greeting's tail meets it whatever the cat column's height. */
+  .portrait { grid-area: 1 / 1 / 3 / 2; align-self: end; width: 86px; height: 86px; margin: 0; }
   .profileCopy b, .profileCopy p { grid-column: 2; text-align: left; }
   .profileCopy b { grid-row: 1; align-self: end; }
   .profileCopy p { grid-row: 2; align-self: start; max-width: 172px; }

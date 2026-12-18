@@ -17,7 +17,9 @@ export function SquishTile() {
   const [added, setAdded] = useState(0);
   const [hit, setHit] = useState(false);
   const release = useRef<number | undefined>(undefined);
-  const count = stored === null ? null : stored + added;
+  // The stored total already includes this visit's taps once written; `added` only covers
+  // browsers where storage is unavailable (readStored then stays 0).
+  const count = stored === null ? null : Math.max(stored, added);
 
   useEffect(() => () => window.clearTimeout(release.current), []);
 

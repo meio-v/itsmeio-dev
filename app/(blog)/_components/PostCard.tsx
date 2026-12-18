@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { MDXRemote } from "next-mdx-remote/rsc";
+import { photoFor } from "../_lib/photos";
 import { isoDate, shortDate, type PostPreview } from "../_lib/posts";
 import { Sprite } from "./icons";
 import styles from "../blog.module.css";
@@ -35,6 +36,7 @@ export function tagList(tags: string[]) {
 /** One journal entry as the profile page lists it: icon, title, date, opening copy, photo and tags. */
 export function PostCard({ post }: { post: PostPreview }) {
   const href = `/posts/${post.slug}`;
+  const photo = photoFor(post.image?.src);
   return (
     <article className={styles.entry} data-reveal-item>
       <header className={styles.entryHead}>
@@ -47,7 +49,14 @@ export function PostCard({ post }: { post: PostPreview }) {
       <div className={styles.entryBody}>
         {post.image && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={post.image.src} alt={post.image.alt} />
+          <img
+            src={photo?.preview?.src ?? post.image.src}
+            srcSet={photo?.preview?.srcSet}
+            sizes={photo?.preview ? "(max-width: 670px) 100vw, 290px" : undefined}
+            width={photo?.width}
+            height={photo?.height}
+            alt={post.image.alt}
+          />
         )}
         <MDXRemote source={post.lead} components={linkOut} />
       </div>
