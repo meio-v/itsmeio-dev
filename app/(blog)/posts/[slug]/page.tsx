@@ -27,7 +27,14 @@ const components = {
     return (
       <span className={styles.figure}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={url} width={photo?.width} height={photo?.height} alt={alt ?? ""} />
+        <img
+          src={photo?.reader.src ?? url}
+          srcSet={photo?.reader.srcSet}
+          sizes={photo ? "(max-width: 670px) calc(100vw - 30px), 640px" : undefined}
+          width={photo?.width}
+          height={photo?.height}
+          alt={alt ?? ""}
+        />
         {alt && <span className={styles.caption}>{alt}</span>}
       </span>
     );

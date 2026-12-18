@@ -279,6 +279,19 @@
 .footer { display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin: 0 9px; border-top: 3px double var(--bar); color: var(--quiet); font: 12px/1.3 Verdana, sans-serif; }
 .footer a { font-weight: bold; }
 
+/* Focus on the masthead and the arcade tile (QA-4): a square frame inside the link, painted above
+   the artwork, 2 px ink outside 2 px yellow. Nothing moves and nothing shows at rest. */
+.arcade { position: relative; }
+.cover::after, .arcade::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.page .cover:focus-visible, .page .arcade:focus-visible { outline: none; }
+.cover:focus-visible::after, .arcade:focus-visible::after { box-shadow: inset 0 0 0 2px #14110f, inset 0 0 0 4px #ffdf36; }
+
 @media (max-width: 785px) {
   .content { grid-template-columns: 160px minmax(0, 1fr); column-gap: 9px; }
   .hello summary { gap: 3px 6px; }
@@ -374,4 +387,12 @@
 @media (forced-colors: active) {
   .wallpaper, .sky, .hello::before, .hello::after { display: none; }
   .word { -webkit-text-stroke: 0; }
+  /* System-colour inset frame for the two links whose ring would otherwise vanish (QA-4). */
+  .cover:focus-visible::after, .arcade:focus-visible::after { box-shadow: none; border: 2px solid CanvasText; outline: 2px solid Canvas; outline-offset: -4px; }
+  /* The current section keeps a solid 4 px bar (QA-6): left on desktop, bottom on phones. */
+  .nav a[aria-current="page"] { border-left: 4px solid CanvasText; padding-left: 1px; }
+}
+@media (forced-colors: active) and (max-width: 670px) {
+  .nav a[aria-current="page"] { border-left: 0; border-bottom: 4px solid CanvasText; padding: 4px 1px 1px; }
+  .nav a + a[aria-current="page"] { border-left: 1px dotted CanvasText; }
 }
