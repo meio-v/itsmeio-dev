@@ -268,11 +268,18 @@
     wordBlink 317ms steps(1, end) var(--settle, 380ms);
 }
 @keyframes bandIn { from { translate: -100% 0; } }
-@keyframes wordIn { from { translate: -60vw -50%; } }
-/* From the settle: on 0–250, off 250–317, then on through the cut (the second gap only).
+/* The word stays put; a clip edge wipes it on left to right just behind the band, on the same
+   160 ms curve. The insets reach past the mint shadows: fully hidden at the start, whole at the end. */
+@keyframes wordIn {
+  from { clip-path: inset(-30% calc(100% + 3vw) -30% -3vw); }
+  to { clip-path: inset(-30% -3vw -30% -3vw); }
+}
+/* From the settle: on 0–100, off 100–167, on 167–250, off 250–317, then on through the cut.
    Time-driven, so a dropped frame can't add a blink. */
 @keyframes wordBlink {
   0% { opacity: 1; }
+  31.546% { opacity: 0; }
+  52.681% { opacity: 1; }
   78.864% { opacity: 0; }
   100% { opacity: 1; }
 }
