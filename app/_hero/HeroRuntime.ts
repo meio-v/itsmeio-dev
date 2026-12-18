@@ -45,13 +45,17 @@ uniform float uScan;
 uniform float uGrade;
 uniform float uRim;
 uniform float uLine;
+uniform float uExposure;
+uniform vec3 uFloor;
 vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 void main() {
   vec2 c = (gl_FragCoord.xy - uView.xy) / uView.zw * 2.0 - 1.0;
   float r2 = dot(c, c);
   vec2 w = c * (1.0 + uWarp.x * r2 + uWarp.y * r2 * r2);
   vec2 uv = (w / uMargin) * 0.5 + 0.5;
-  vec3 src = toSrgb(texture2D(tScene, clamp(uv, 0.0, 1.0) * uUsed).rgb);
+  // Exposure in linear light: the dive rolls the whole picture down together onto a tinted floor.
+  vec3 lin = texture2D(tScene, clamp(uv, 0.0, 1.0) * uUsed).rgb;
+  vec3 src = toSrgb(lin * uExposure + uFloor * (1.0 - uExposure));
   float l = dot(src, vec3(0.2126, 0.7152, 0.0722));
   // Cooler mint shadows, warm peach highlights, a touch more contrast.
   vec3 g = src + (1.0 - smoothstep(0.0, 0.5, l)) * vec3(-0.035, 0.03, 0.02);
@@ -99,6 +103,8 @@ export class HeroRuntime {
   private reduced = false;
   /** CRT tube strength, 0–1. The dive sheds it at the crest of the bloom. */
   crt = 1;
+  /** Dive exposure ramp (linear light): from 1 down to `to` over `ms` from `start`, held until the tube is shed. */
+  dim: { start: number; to: number; ms: number } | null = null;
   private target: THREE.WebGLRenderTarget | null = null;
   private readonly post = new THREE.Scene();
   private readonly postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -117,6 +123,8 @@ export class HeroRuntime {
       uGrade: { value: 0 },
       uRim: { value: 0 },
       uLine: { value: 3 },
+      uExposure: { value: 1 },
+      uFloor: { value: new THREE.Vector3(0.006, 0.0025, 0.009) },
     },
   });
   // Phones: a smaller orbit (the pixel ratio is capped at 1.5 everywhere).
@@ -345,6 +353,9 @@ export class HeroRuntime {
     uniforms.uGrade.value = style.grade * amount;
     uniforms.uRim.value = style.rim * amount;
     uniforms.uLine.value = Math.max(2, Math.round(2 * ratio));
+    const dim = this.dim;
+    const k = dim ? smooth(THREE.MathUtils.clamp((performance.now() - dim.start) / dim.ms, 0, 1)) : 0;
+    uniforms.uExposure.value = dim ? 1 - (1 - dim.to) * k : 1;
     renderer.setViewport(0, 0, width, height);
     renderer.setScissorTest(true);
     renderer.setScissor(clip.left, scissorBottom, clip.right - clip.left, clip.bottom - clip.top);

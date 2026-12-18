@@ -16,6 +16,9 @@ const labels: Record<MenuItem, string> = { work: "Work", devlog: "Devlog", games
 // while the bezel flies on past it; one bloom 950–1100 sheds the tube at its crest (1010); the camera
 // carries the same deceleration into Work by 1800. The menu fades in 60 ms after the bloom is gone.
 const timing = { zoom: 1100, flash: 950, crest: 1010, flashEnd: 1100, beat: 60, settle: 700, reduced: 220 };
+// Fix round 2: the live picture rolls down to this linear exposure before the fast travel and holds
+// there until the bloom sheds the tube, so the passing rail and rider stay under the flash ceiling.
+const DIVE_EXPOSURE = { to: 0.2, ms: 350 };
 // The camera's share of the move: accelerating to 80% at the crossing, then a smooth coast to rest
 // (velocity matched at the crossing, ~96% by the end of the bloom).
 const CROSS = timing.flash / (timing.zoom + timing.settle);
@@ -241,6 +244,7 @@ export function HeroExperience() {
     if (bezel && main.current) main.current.dataset.crossed = "";
     if (runtime.current) {
       runtime.current.crt = 0;
+      runtime.current.dim = null;
       runtime.current.screenRect = null;
     }
   };
@@ -302,6 +306,7 @@ export function HeroExperience() {
         return { view, clip, settle: u };
       };
     }
+    if (scene) scene.dim = { start: performance.now(), to: DIVE_EXPOSURE.to, ms: DIVE_EXPOSURE.ms * pace };
     scene?.goTo(shots[focusedRef.current], total, focusedRef.current, { ease: diveEase, orbitRamp: 1500 });
     later(crossing, () => setFlash(true));
     later(timing.crest * pace, () => cross());
